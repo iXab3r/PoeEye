@@ -1,4 +1,18 @@
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Styles.Resources>
+    <SolidColorBrush x:Key="ScrollBarPanningThumbBackground" Color="#292b2b"/>
+    <SolidColorBrush x:Key="ScrollBarThumbBackgroundColor" Color="#292b2b"/>
+    <SolidColorBrush x:Key="ScrollBarTrackFillPointerOver" Color="Transparent"/>
+    <SolidColorBrush x:Key="ScrollBarTrackStrokePointerOver" Color="Transparent"/>
+    <SolidColorBrush x:Key="ScrollBarBackgroundPointerOver" Color="Transparent"/>
+    <x:Double x:Key="ScrollBarSize">14</x:Double>
+  </Styles.Resources>
+  <Style Selector="ScrollViewer /template/ ScrollBar:vertical /template/ RepeatButton#PART_LineUpButton, ScrollViewer /template/ ScrollBar:vertical /template/ RepeatButton#PART_LineDownButton">
+    <Setter Property="IsVisible" Value="False"/>
+  </Style>
+  <Style Selector="ScrollViewer /template/ ScrollBar:vertical /template/ Thumb">
+    <Setter Property="CornerRadius" Value="4"/><Setter Property="Width" Value="8"/>
+  </Style>
   <Style Selector="Button.iconCommand">
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="HorizontalContentAlignment" Value="Center"/><Setter Property="VerticalContentAlignment" Value="Center"/>

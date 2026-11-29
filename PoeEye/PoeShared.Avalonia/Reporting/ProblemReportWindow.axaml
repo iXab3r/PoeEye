@@ -1,6 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="PoeShared.Reporting.ProblemReportWindow" Width="700" Height="400" MinWidth="400" MinHeight="240"
-        Icon="avares://PoeShared.Avalonia/Resources/exception.png" WindowStartupLocation="CenterOwner" FontFamily="Segoe UI" FontSize="12" Background="White">
+        Icon="avares://PoeShared.Avalonia/Resources/exception.png" RequestedThemeVariant="Light" WindowStartupLocation="CenterOwner" FontFamily="Segoe UI" FontSize="12" Background="White">
   <Window.Styles>
     <StyleInclude Source="avares://PoeShared.Avalonia/Reporting/ReportControls.axaml"/>
     <Style Selector="ListBoxItem">

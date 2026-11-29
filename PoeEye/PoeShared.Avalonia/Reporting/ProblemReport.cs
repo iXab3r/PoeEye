@@ -113,7 +113,11 @@ internal sealed class ProblemReport(ProblemReportRequest request, IProblemReport
     {
         var path = AttachmentPath(relative);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.Copy(Path.Combine(root, relative), path);
+        using (var source = File.Open(Path.Combine(root, relative), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (var destination = File.Create(path))
+        {
+            source.CopyTo(destination);
+        }
         attachments.Add(new(path, included));
     }
 
