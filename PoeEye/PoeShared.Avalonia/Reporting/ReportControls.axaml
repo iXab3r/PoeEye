@@ -1,0 +1,38 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style Selector="Button.iconCommand">
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/><Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <ContentPresenter Name="CommandContent" Background="Transparent"
+                          Content="{TemplateBinding Content}" Padding="{TemplateBinding Padding}"
+                          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                          VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"/>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button.iconCommand:pointerover /template/ ContentPresenter#CommandContent, Button.iconCommand:focus-visible /template/ ContentPresenter#CommandContent">
+    <Setter Property="Foreground" Value="#80D8FF"/>
+  </Style>
+  <Style Selector="Button.iconCommand:disabled"><Setter Property="Opacity" Value="0.77"/></Style>
+  <Style Selector="CheckBox">
+    <Setter Property="MinWidth" Value="0"/><Setter Property="MinHeight" Value="0"/>
+    <Setter Property="Padding" Value="0"/><Setter Property="VerticalContentAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="CheckBox">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <StackPanel Orientation="Horizontal" Background="Transparent" Spacing="2">
+          <Viewbox Width="15" Height="15" VerticalAlignment="Center">
+            <TextBlock Name="checkGlyph" Text="&#xf096;" FontFamily="avares://PoeShared.Avalonia/Resources/Fonts#FontAwesome" FontSize="14" Width="12" Height="12"/>
+          </Viewbox>
+          <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="Center"/>
+        </StackPanel>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="CheckBox:checked /template/ TextBlock#checkGlyph"><Setter Property="Text" Value="&#xf046;"/></Style>
+  <Style Selector="CheckBox:indeterminate /template/ TextBlock#checkGlyph"><Setter Property="Text" Value="&#xf147;"/></Style>
+  <Style Selector="CheckBox:focus-visible /template/ TextBlock#checkGlyph"><Setter Property="Foreground" Value="#2899dc"/></Style>
+  <Style Selector="CheckBox:disabled"><Setter Property="Opacity" Value="0.45"/></Style>
+</Styles>

@@ -1,0 +1,58 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PoeShared.Reporting.ProblemReportWindow" Width="700" Height="400" MinWidth="400" MinHeight="240"
+        Icon="avares://PoeShared.Avalonia/Resources/exception.png" WindowStartupLocation="CenterOwner" FontFamily="Segoe UI" FontSize="12" Background="White">
+  <Window.Styles>
+    <StyleInclude Source="avares://PoeShared.Avalonia/Reporting/ReportControls.axaml"/>
+    <Style Selector="ListBoxItem">
+      <Setter Property="Height" Value="32"/>
+      <Setter Property="Padding" Value="8,0"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Content="{TemplateBinding Content}" Padding="{TemplateBinding Padding}"
+                            Background="{TemplateBinding Background}" VerticalContentAlignment="Center"/>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="ListBoxItem:selected, ListBoxItem:pointerover"><Setter Property="Background" Value="#f5f5f5"/></Style>
+  </Window.Styles>
+  <Grid Margin="5" RowDefinitions="Auto,55,*,Auto">
+    <DockPanel>
+      <TextBlock x:Name="Timestamp" DockPanel.Dock="Right" VerticalAlignment="Center"/>
+      <TextBlock Text="Comment on what were you doing when the problem occurred" TextWrapping="Wrap"/>
+    </DockPanel>
+    <Border Grid.Row="1" Margin="0,5" BorderBrush="#80d8ff" BorderThickness="1">
+      <Border BorderBrush="#607d8b" BorderThickness="0,0,0,2">
+        <TextBox x:Name="Comment" AcceptsReturn="True" TextWrapping="Wrap" Padding="2,3"
+                 BorderThickness="0" CornerRadius="0" AutomationProperties.Name="Comment"/>
+      </Border>
+    </Border>
+    <Grid Grid.Row="2" ColumnDefinitions="Auto,*">
+      <ListBox Background="White" x:Name="Attachments" MinWidth="100" MaxWidth="300" AutomationProperties.Name="Attachments"/>
+      <Border Grid.Column="1" BorderBrush="#80d8ff" BorderThickness="1" ClipToBounds="True">
+        <Grid>
+          <TextBox x:Name="PreviewText" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                   AutomationProperties.Name="Attachment preview"/>
+          <Image x:Name="PreviewImage" Stretch="Uniform" IsVisible="False" AutomationProperties.Name="Attachment image"/>
+        </Grid>
+      </Border>
+    </Grid>
+    <!-- Keep the original command spacing. -->
+    <Grid Grid.Row="3" MinHeight="36" Margin="5" ColumnDefinitions="Auto,Auto,*,Auto,100,Auto" ColumnSpacing="5">
+      <ProgressBar x:Name="Progress" Width="22" IsIndeterminate="True" VerticalAlignment="Center"/>
+      <Button x:Name="CopyStatus" Grid.Column="1" Classes="iconCommand" IsVisible="False"
+              AutomationProperties.Name="Copy to clipboard" ToolTip.Tip="Copy to clipboard">
+        <TextBlock Text="&#xf0c5;" FontFamily="avares://PoeShared.Avalonia/Resources/Fonts#FontAwesome" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"/>
+      </Button>
+      <TextBlock x:Name="Status" Grid.Column="2" VerticalAlignment="Center" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+      <Button x:Name="SaveReport" Grid.Column="3" MinWidth="80" Classes="iconCommand" IsVisible="False"
+              HorizontalContentAlignment="Center" AutomationProperties.Name="Save...">
+        <StackPanel Orientation="Horizontal" Spacing="2.5" VerticalAlignment="Center">
+          <TextBlock Text="&#xf0c7;" MinWidth="16" FontFamily="avares://PoeShared.Avalonia/Resources/Fonts#FontAwesome" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"/>
+          <TextBlock Text="Save..." VerticalAlignment="Center"/>
+        </StackPanel>
+      </Button>
+      <Button x:Name="CloseReport" Grid.Column="5" MinWidth="100" Content="Close" Classes="iconCommand" HorizontalContentAlignment="Center"/>
+    </Grid>
+  </Grid>
+</Window>
