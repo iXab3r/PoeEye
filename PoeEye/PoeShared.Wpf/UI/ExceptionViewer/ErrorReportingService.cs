@@ -150,22 +150,8 @@ internal sealed class ErrorReportingService : DisposableReactiveObject, IErrorRe
     {
         if (!e.Observed)
         {
-            if (e.Exception.InnerException?.GetType().Name is "RpcException" or
-                "Http2ConnectionException" or
-                nameof(OperationCanceledException) or
-                nameof(TaskCanceledException) or
-                nameof(TimeoutException) or
-                nameof(IOException))
+            if (UnobservedExceptionFilter.IsKnown(e.Exception.InnerException))
             {
-                //FIXME There should be a smarter way of solving that problem with unobserved GRPC RpcException/Http exceptions
-                /*
-                 * There is a problem with Grpc.Net.Client.Internal.GrpcCall, specifically with how its method RunCall is called:
-                 * private async Task RunCall(HttpRequestMessage request, TimeSpan? timeout)
-                 * this is how current code uses it in multiple places: 
-                 * _ = RunCall(message, timeout);
-                 * This means that IF something happens inside RunCall the entire app will blow up as this exception will be gathered when Task is finalized
-                 * most usual errors in RunCall are HTTP and Rpc exceptions
-                 */
                 Log.Warn("Suppressing known unobserved exception", e.Exception.InnerException);
                 e.SetObserved();
                 return;

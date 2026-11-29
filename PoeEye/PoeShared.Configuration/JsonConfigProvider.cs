@@ -14,16 +14,18 @@ public sealed class JsonConfigProvider<TConfig> : IConfigProvider<TConfig>, IDis
     private readonly JsonTypeInfo<TConfig> contract;
     private readonly Action<TConfig> write;
     private readonly BehaviorSubject<byte[]> changes;
+    private TConfig actualConfig;
 
     public JsonConfigProvider(JsonTypeInfo<TConfig> contract, Func<TConfig> read, Action<TConfig> write)
     {
         this.contract = contract;
         this.write = write;
-        changes = new(JsonSerializer.SerializeToUtf8Bytes(read(), contract));
+        actualConfig = read();
+        changes = new(JsonSerializer.SerializeToUtf8Bytes(actualConfig, contract));
         WhenChanged = changes.Select(Deserialize);
     }
 
-    public TConfig ActualConfig => Deserialize(changes.Value);
+    public TConfig ActualConfig => Volatile.Read(ref actualConfig);
     public IObservable<TConfig> WhenChanged { get; }
 
     public IObservable<T> ListenTo<T>(Expression<Func<TConfig, T>> fieldToMonitor) =>
@@ -32,17 +34,35 @@ public sealed class JsonConfigProvider<TConfig> : IConfigProvider<TConfig>, IDis
     public void Save(TConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
-        var snapshot = JsonSerializer.SerializeToUtf8Bytes(config, contract);
         lock (gate)
         {
+            var snapshot = JsonSerializer.SerializeToUtf8Bytes(config, contract);
             // Also write on the first save of an imported profile, even if the user kept its values.
-            write(Deserialize(snapshot));
-            if (!changes.Value.AsSpan().SequenceEqual(snapshot)) changes.OnNext(snapshot);
+            var saved = Deserialize(snapshot);
+            write(saved);
+            if (changes.Value.AsSpan().SequenceEqual(snapshot)) return;
+            if (!ReferenceEquals(config, actualConfig)) Volatile.Write(ref actualConfig, saved);
+            changes.OnNext(snapshot);
         }
+    }
+
+    internal void SaveCurrent()
+    {
+        lock (gate) Save(actualConfig);
     }
 
     private TConfig Deserialize(byte[] snapshot) =>
         JsonSerializer.Deserialize(snapshot, contract) ?? throw new JsonException("Expected a configuration object.");
 
     public void Dispose() => changes.Dispose();
+}
+
+public static class ConfigProviderExtensions
+{
+    /// <summary>Persist the live configuration. For JSON providers this is atomic with respect to another Save.</summary>
+    public static void SaveCurrent<T>(this IConfigProvider<T> provider) where T : class, IPoeEyeConfig, new()
+    {
+        if (provider is JsonConfigProvider<T> json) json.SaveCurrent();
+        else provider.Save(provider.ActualConfig);
+    }
 }

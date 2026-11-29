@@ -15,7 +15,11 @@ public sealed class AvaloniaErrorReportingService(ProblemReportService presenter
 
     public void SetReportConsumer(IErrorReportHandler reportHandler)
     {
-        lock (gate) consumer = reportHandler;
+        lock (gate)
+        {
+            if (consumer != null) throw new InvalidOperationException("A report consumer is already configured.");
+            consumer = reportHandler;
+        }
     }
 
     public IDisposable AddReportItemProvider(IErrorReportItemProvider provider) => Add(providers, provider);
@@ -30,6 +34,12 @@ public sealed class AvaloniaErrorReportingService(ProblemReportService presenter
 
     public void HandleUnobservedException(UnobservedTaskExceptionEventArgs e)
     {
+        if (e.Observed) return;
+        if (UnobservedExceptionFilter.IsKnown(e.Exception.InnerException))
+        {
+            e.SetObserved();
+            return;
+        }
         IExceptionInterceptor[] current;
         lock (gate) current = interceptors.ToArray();
         foreach (var interceptor in current)
