@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../PoeShared.Contracts/PoeShared.Contracts.csproj" />
     <AvaloniaResource Include="Resources/Fonts/FontAwesome.otf;Resources/Fonts/OFL.txt;Resources/exception.png" />
     <PackageReference Include="Avalonia" Version="12.1.6" />
   </ItemGroup>

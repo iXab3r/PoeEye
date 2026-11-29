@@ -1,4 +1,4 @@
-﻿namespace PoeShared.Reporting;
+namespace PoeShared.Reporting;
 
 /// <summary>
 /// Opens user-reviewed problem reports and manages the host's report attachments and consumer.

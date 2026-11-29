@@ -1,14 +1,3 @@
-using System.ComponentModel;
+using System.Runtime.CompilerServices;
 
-namespace PoeShared.Services;
-
-public interface IStartupManager : INotifyPropertyChanged
-{
-    bool IsReady { get; }
-    
-    bool IsRegistered { get; }
-        
-    bool Register();
-        
-    bool Unregister();
-}
+[assembly: TypeForwardedTo(typeof(PoeShared.Services.IStartupManager))]

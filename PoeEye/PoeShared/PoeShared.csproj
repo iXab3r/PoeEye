@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
         <TargetFrameworks>netstandard2.1;net6</TargetFrameworks>
@@ -6,6 +6,7 @@
         <LangVersion>latest</LangVersion>
     </PropertyGroup>
     <ItemGroup>
+        <ProjectReference Include="../PoeShared.Contracts/PoeShared.Contracts.csproj" />
         <PackageReference Include="ByteSize" Version="2.1.1" />
         <PackageReference Include="Castle.Core" Version="5.1.0" />
         <PackageReference Include="Combinatorics" Version="1.1.0.19" />

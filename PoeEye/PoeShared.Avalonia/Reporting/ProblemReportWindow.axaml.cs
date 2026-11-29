@@ -21,7 +21,8 @@ internal sealed partial class ProblemReportWindow : Window
         this.report = report;
         var request = report.Request;
         var prefix = request.IncludeProfileInTitle && !string.IsNullOrEmpty(request.Profile) ? $"[{request.Profile.ToUpperInvariant()}]" : "";
-        Title = $"{prefix}{request.ApplicationName.ToUpperInvariant()} V{request.Version} Error Report";
+        Comment.Text = request.Dialog?.Comment;
+        Title = request.Dialog?.Title ?? $"{prefix}{request.ApplicationName.ToUpperInvariant()} V{request.Version} Error Report";
         Timestamp.Text = $"{report.Timestamp:g} {report.Timestamp:zzz}";
         Opened += (_, _) =>
         {
@@ -38,6 +39,7 @@ internal sealed partial class ProblemReportWindow : Window
         Attachments.SelectionChanged += (_, _) => Preview();
         CloseReport.Click += (_, _) => Close();
         SaveReport.Click += (_, _) => operation = Save();
+        SendReport.Click += (_, _) => operation = Send();
         CopyStatus.Click += async (_, _) =>
         {
             try { if (Clipboard != null) await Clipboard.SetTextAsync(Status.Text); }
@@ -76,7 +78,7 @@ internal sealed partial class ProblemReportWindow : Window
             if (closing.IsCancellationRequested) return;
             foreach (var item in report.Attachments.OrderByDescending(item => item.Included))
             {
-                var check = new CheckBox { Content = item.Name, IsChecked = item.Included, Tag = item, MinHeight = 20 };
+                var check = new CheckBox { Content = item.Description ?? item.Name, IsEnabled = !item.Required, IsChecked = item.Included, Tag = item, MinHeight = 20 };
                 AutomationProperties.SetName(check, item.Name);
                 ToolTip.SetTip(check, $"{new FileInfo(item.Path).Length:N0} bytes");
                 check.IsCheckedChanged += (_, _) => Attachments.SelectedItem = check;
@@ -118,8 +120,33 @@ internal sealed partial class ProblemReportWindow : Window
         Progress.IsVisible = busy;
         CopyStatus.IsVisible = !busy && !string.IsNullOrEmpty(message);
         SaveReport.IsVisible = !busy;
+        SendReport.IsVisible = !busy && report.Request.Dialog?.ReportHandler != null;
         Attachments.IsEnabled = !busy;
 
+    }
+
+    private ReportAttachment[] Selected() => Attachments.Items.OfType<CheckBox>()
+        .Where(c => c.IsChecked == true).Select(c => (ReportAttachment)c.Tag!).ToArray();
+
+    private async Task Send()
+    {
+        if (report.Request.Dialog?.ReportHandler is not { } handler) return;
+        SetStatus("Sending report...", true);
+        DirectoryInfo? temp = null;
+        try
+        {
+            temp = Directory.CreateTempSubdirectory("PoeShared-send-");
+            var file = new FileInfo(Path.Combine(temp.FullName, "Report." + report.Platform.ArchiveExtension));
+            await report.Save(file.FullName, Comment.Text, Selected(), closing.Token);
+            SetStatus(await handler.Handle(file));
+        }
+        catch (OperationCanceledException) when (closing.IsCancellationRequested) { }
+        catch (Exception ex) { SetStatus(ex.Message); }
+        finally
+        {
+            try { temp?.Delete(true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { SetStatus(ex.Message); }
+        }
     }
 
     private async Task Save()
@@ -145,10 +172,8 @@ internal sealed partial class ProblemReportWindow : Window
             using (file)
             {
                 var path = file.TryGetLocalPath() ?? throw new IOException("Select a local archive path.");
-                var selected = Attachments.Items.OfType<CheckBox>().Where(c => c.IsChecked == true)
-                    .Select(c => (ReportAttachment)c.Tag!).ToArray();
                 SetStatus("Compressing report...", true);
-                await report.Save(path, Comment.Text, selected, closing.Token);
+                await report.Save(path, Comment.Text, Selected(), closing.Token);
                 lastSaved = path;
                 SetStatus("Report saved");
                 report.Platform.RevealFile(path);

@@ -1,10 +1,4 @@
-﻿using System.ComponentModel;
+using System.Runtime.CompilerServices;
 
-// ReSharper disable once CheckNamespace
-namespace System.Runtime.CompilerServices;
-
-/// <summary>
-///   Fixes bug in msbuild that happens in projects for Linux that use records
-/// </summary>
-[EditorBrowsable(EditorBrowsableState.Never)]
-internal class IsExternalInit{}
+// Existing consumers reference PoeShared's original init-only setter modifier.
+[assembly: TypeForwardedTo(typeof(IsExternalInit))]

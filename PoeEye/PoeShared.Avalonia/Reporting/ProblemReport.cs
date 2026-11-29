@@ -4,7 +4,7 @@ using Avalonia.Media.Imaging;
 
 namespace PoeShared.Reporting;
 
-internal sealed record ReportAttachment(string Path, bool Included, bool Image = false)
+internal sealed record ReportAttachment(string Path, bool Included, bool Image = false, bool Required = false, string? Description = null)
 {
     public string Name => System.IO.Path.GetFileName(Path);
 }
@@ -17,7 +17,7 @@ internal sealed class ProblemReport(ProblemReportRequest request, IProblemReport
     public List<string> Warnings { get; } = [];
     public ProblemReportRequest Request => request;
     public IProblemReportPlatform Platform => platform;
-    public DateTime Timestamp { get; } = DateTime.Now;
+    public DateTimeOffset Timestamp { get; } = request.Dialog is { Timestamp: var time } && time != default ? time : DateTimeOffset.Now;
 
     public void CaptureWindows(IEnumerable<Window> windows, PixelRect desktop)
     {
@@ -80,6 +80,21 @@ internal sealed class ProblemReport(ProblemReportRequest request, IProblemReport
                 Copy(logs.FullName, file.Name, true);
         });
 
+        if (request.Dialog is { } dialog)
+        {
+            foreach (var item in dialog.ReportItems ?? [])
+                Collect(() => AddItem(item));
+            foreach (var provider in dialog.ItemProviders ?? [])
+            {
+                token.ThrowIfCancellationRequested();
+                Collect(() =>
+                {
+                    var output = directory.CreateSubdirectory(Guid.NewGuid().ToString("N"));
+                    foreach (var item in provider.Prepare(output)) AddItem(item);
+                });
+            }
+        }
+
         foreach (var diagnostic in platform.SystemDiagnostics)
         {
             token.ThrowIfCancellationRequested();
@@ -95,6 +110,18 @@ internal sealed class ProblemReport(ProblemReportRequest request, IProblemReport
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { Warnings.Add(ex.Message); }
         }
+    }
+
+    private void AddItem(ExceptionReportItem item)
+    {
+        if (item.Attachment == null) throw new InvalidDataException("Report item is missing its attachment.");
+        var path = AttachmentPath(item.Attachment.Name);
+        using (var input = File.OpenRead(item.Attachment.FullName))
+        using (var output = File.Create(path))
+            input.CopyTo(output);
+        var ext = Path.GetExtension(path);
+        attachments.Add(new(path, item.Attached || item.IsRequired,
+            ext.Equals(".png", StringComparison.OrdinalIgnoreCase), item.IsRequired, item.Description));
     }
 
     private string AttachmentPath(string relative)

@@ -1,8 +1,4 @@
-﻿namespace PoeShared.Modularity;
-
-public interface IPoeEyeConfig
-{
-}
+namespace PoeShared.Modularity;
 
 public interface IPoeEyeConfigVersioned : IPoeEyeConfig, IHasVersion
 {

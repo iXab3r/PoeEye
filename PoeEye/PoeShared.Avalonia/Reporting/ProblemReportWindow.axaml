@@ -52,6 +52,7 @@
           <TextBlock Text="Save..." VerticalAlignment="Center"/>
         </StackPanel>
       </Button>
+      <Button x:Name="SendReport" Grid.Column="4" IsVisible="False" Content="Send" Classes="iconCommand"/>
       <Button x:Name="CloseReport" Grid.Column="5" MinWidth="100" Content="Close" Classes="iconCommand" HorizontalContentAlignment="Center"/>
     </Grid>
   </Grid>

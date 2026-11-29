@@ -5,4 +5,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../PoeShared.Contracts/PoeShared.Contracts.csproj" />
+    <PackageReference Include="System.Reactive" Version="6.0.1" />
+  </ItemGroup>
 </Project>

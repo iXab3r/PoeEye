@@ -5,6 +5,7 @@ namespace PoeShared.Reporting;
 
 public sealed record ProblemReportRequest(string ApplicationName, string Version)
 {
+    public PoeShared.UI.ExceptionDialogConfig? Dialog { get; init; }
     public string? Profile { get; init; }
     public bool IncludeProfileInTitle { get; init; }
     public IReadOnlyList<string> RecentMessages { get; init; } = [];

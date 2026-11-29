@@ -1,4 +1,4 @@
-﻿namespace PoeShared.Reporting;
+namespace PoeShared.Reporting;
 
 public sealed record ExceptionReportItem
 {
