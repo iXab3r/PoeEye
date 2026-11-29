@@ -47,7 +47,6 @@ internal static unsafe partial class WindowsShell
     [LibraryImport("user32", SetLastError = true)]
     internal static partial nint CreateIconFromResourceEx(byte* bits, uint size, int icon, uint version, int width, int height, uint flags);
     [LibraryImport("user32")] internal static partial int DestroyIcon(nint icon);
-    [LibraryImport("user32")] internal static partial int GetSystemMetrics(int index);
     [LibraryImport("user32")] internal static partial uint GetDoubleClickTime();
     [LibraryImport("user32")] internal static partial nuint SetTimer(nint hwnd, nuint id, uint interval, nint callback);
     [LibraryImport("user32")] internal static partial int KillTimer(nint hwnd, nuint id);
@@ -55,6 +54,7 @@ internal static unsafe partial class WindowsShell
     [LibraryImport("user32", EntryPoint = "AppendMenuW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
     internal static partial int AppendMenu(nint menu, uint flags, nuint id, string? label);
     [LibraryImport("user32")] internal static partial int DestroyMenu(nint menu);
+    [LibraryImport("user32")] internal static partial nint GetForegroundWindow();
     [LibraryImport("user32")] internal static partial int SetForegroundWindow(nint window);
     [LibraryImport("user32")] internal static partial int TrackPopupMenuEx(nint menu, uint flags, int x, int y, nint window, nint parameters);
     [StructLayout(LayoutKind.Sequential)]

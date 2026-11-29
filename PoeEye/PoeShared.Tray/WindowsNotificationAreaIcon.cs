@@ -64,8 +64,7 @@ internal sealed unsafe class WindowsNotificationAreaIcon : NotificationAreaIcon
             throw new ArgumentException("Expected PNG icon data.", nameof(png));
         fixed (byte* bits = png)
         {
-            var icon = CreateIconFromResourceEx(bits, (uint)png.Length, 1, 0x30000,
-                GetSystemMetrics(49), GetSystemMetrics(50), 0);
+            var icon = CreateIconFromResourceEx(bits, (uint)png.Length, 1, 0x30000, 0, 0, 0);
             return icon != 0 ? icon : throw new InvalidDataException("Windows could not decode the tray icon.");
         }
     }
@@ -202,8 +201,11 @@ internal sealed unsafe class WindowsNotificationAreaIcon : NotificationAreaIcon
             int command = TrackPopupMenuEx(popup, 0x102, x, y, window, 0);
             if (disposed) return;
             PostMessage(window, 0, 0, 0);
-            var data = Identity();
-            Notify(SetFocus, ref data);
+            if (command == 0 && GetForegroundWindow() == window)
+            {
+                var data = Identity();
+                Notify(SetFocus, ref data);
+            }
             if (command > 0 && command <= menu.Length && menu[command - 1].Execute is { } action)
                 Enqueue(action);
         }
