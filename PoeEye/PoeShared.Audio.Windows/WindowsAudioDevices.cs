@@ -61,7 +61,8 @@ internal sealed class WindowsAudioDevices : IAudioDevices
 
     public IReadOnlyList<AudioDevice> Devices { get; private set; } = [AudioDevice.All];
     public string SelectedId { get; private set; } = AudioDevice.All.Id;
-    public bool SynchronizeVolume { get; set; }
+    public bool SynchronizeGroupChanges { get; set; }
+    public bool ApplyGroupMuteOnJoin { get; set; }
     public bool Connected => Group ? lines.Count != 0 : lines.ContainsKey(SelectedId);
     public bool? Muted => Connected ? (Group ? groupMute : lines[SelectedId].LastMute) : null;
     public float? Level => Connected ? (Group ? groupLevel : lines[SelectedId].LastLevel) : null;
@@ -95,8 +96,8 @@ internal sealed class WindowsAudioDevices : IAudioDevices
                 var line = new Line(device, context, OnExternalChange, post);
                 keep = true;
                 lines.Add(id, line);
-                if (Group && (flow == DataFlow.Capture || SynchronizeVolume) && groupMute is bool mute) WriteMute(line, mute);
-                if (Group && SynchronizeVolume && groupLevel is float level) WriteLevel(line, level);
+                if (Group && (ApplyGroupMuteOnJoin || SynchronizeGroupChanges) && groupMute is bool mute) WriteMute(line, mute);
+                if (Group && SynchronizeGroupChanges && groupLevel is float level) WriteLevel(line, level);
             }
             catch (Exception ex) when (IsDeviceError(ex)) { Failed?.Invoke(ex.Message); }
             finally { if (!keep) device.Dispose(); }
@@ -129,8 +130,8 @@ internal sealed class WindowsAudioDevices : IAudioDevices
         {
             groupMute = previousMute ?? lines.Values.FirstOrDefault()?.LastMute;
             groupLevel = previousLevel ?? lines.Values.FirstOrDefault()?.LastLevel;
-            if (previousMute.HasValue && (flow == DataFlow.Capture || SynchronizeVolume)) SetMute(previousMute.Value);
-            if (SynchronizeVolume && previousLevel.HasValue) SetLevel(previousLevel.Value);
+            if (previousMute.HasValue && (ApplyGroupMuteOnJoin || SynchronizeGroupChanges)) SetMute(previousMute.Value);
+            if (SynchronizeGroupChanges && previousLevel.HasValue) SetLevel(previousLevel.Value);
         }
         StateChanged?.Invoke();
     }
@@ -145,7 +146,6 @@ internal sealed class WindowsAudioDevices : IAudioDevices
 
     public void SetLevel(float value)
     {
-        if (!SynchronizeVolume) return;
         value = Math.Clamp(value, 0, 1);
         if (Group) groupLevel = value;
         foreach (var line in Selected)
@@ -168,12 +168,12 @@ internal sealed class WindowsAudioDevices : IAudioDevices
             if (Group && oldMute != line.LastMute)
             {
                 groupMute = line.LastMute;
-                if (SynchronizeVolume) SetMute(line.LastMute);
+                if (SynchronizeGroupChanges) SetMute(line.LastMute);
             }
             if (Group && oldLevel != line.LastLevel)
             {
                 groupLevel = line.LastLevel;
-                if (SynchronizeVolume) SetLevel(line.LastLevel);
+                if (SynchronizeGroupChanges) SetLevel(line.LastLevel);
             }
             StateChanged?.Invoke();
         });

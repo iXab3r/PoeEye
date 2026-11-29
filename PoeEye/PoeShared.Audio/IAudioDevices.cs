@@ -12,7 +12,10 @@ public interface IAudioDevices : IDisposable
 {
     IReadOnlyList<AudioDevice> Devices { get; }
     string SelectedId { get; }
-    bool SynchronizeVolume { get; set; }
+    /// <summary>Propagate external level and mute changes between devices selected as a group.</summary>
+    bool SynchronizeGroupChanges { get; set; }
+    /// <summary>Apply the current mute state when selecting the group or adding an endpoint, even when ongoing synchronization is disabled.</summary>
+    bool ApplyGroupMuteOnJoin { get; set; }
     bool Connected { get; }
     bool? Muted { get; }
     float? Level { get; }

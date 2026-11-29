@@ -24,7 +24,7 @@ public sealed class NotificationSounds : IDisposable
     private IEnumerable<string> Files() => folders.Where(Directory.Exists)
         .SelectMany(dir => Directory.EnumerateFiles(dir)).Where(path => IsSupported(Path.GetExtension(path)));
 
-    public IEnumerable<string> Choices() => new[] { "Silence" }.Concat(embedded.Keys)
+    public IEnumerable<string> Choices() => embedded.Keys
         .Concat(Files().Select(p => Path.GetFileNameWithoutExtension(p))).Distinct(StringComparer.OrdinalIgnoreCase);
 
     private static bool IsSupported(string extension) => extension.Equals(".wav", StringComparison.OrdinalIgnoreCase)
@@ -49,7 +49,7 @@ public sealed class NotificationSounds : IDisposable
     public void Play(string name, string? outputDeviceId, float volume)
     {
         player.Stop();
-        if (string.IsNullOrWhiteSpace(name) || name is "None" or "Silence" or "Disabled" || volume <= 0) return;
+        if (string.IsNullOrWhiteSpace(name) || volume <= 0) return;
         var file = Files().FirstOrDefault(path =>
             string.Equals(Path.GetFileNameWithoutExtension(path), name, StringComparison.OrdinalIgnoreCase));
         if (file != null) player.PlayFile(file, outputDeviceId, volume);
@@ -61,5 +61,6 @@ public sealed class NotificationSounds : IDisposable
         else throw new FileNotFoundException("Notification sound is unavailable: " + name);
     }
 
+    public void Stop() => player.Stop();
     public void Dispose() => player.Dispose();
 }
