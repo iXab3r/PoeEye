@@ -1,0 +1,65 @@
+using System.Reflection;
+
+namespace PoeShared.Audio;
+
+public sealed class NotificationSounds : IDisposable
+{
+    private readonly ISoundPlayer player;
+    private readonly Assembly resources;
+    private readonly string folder;
+    private readonly string[] folders;
+    private readonly Dictionary<string, string> embedded;
+
+    public NotificationSounds(ISoundPlayer player, Assembly resources, string folder, params string[] fallbackFolders)
+    {
+        this.player = player;
+        this.resources = resources;
+        this.folder = folder;
+        folders = [folder, .. fallbackFolders];
+        embedded = resources.GetManifestResourceNames()
+            .Where(name => name.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
+            .ToDictionary(name => Path.GetFileNameWithoutExtension(name), StringComparer.OrdinalIgnoreCase);
+    }
+
+    private IEnumerable<string> Files() => folders.Where(Directory.Exists)
+        .SelectMany(dir => Directory.EnumerateFiles(dir)).Where(path => IsSupported(Path.GetExtension(path)));
+
+    public IEnumerable<string> Choices() => new[] { "Silence" }.Concat(embedded.Keys)
+        .Concat(Files().Select(p => Path.GetFileNameWithoutExtension(p))).Distinct(StringComparer.OrdinalIgnoreCase);
+
+    private static bool IsSupported(string extension) => extension.Equals(".wav", StringComparison.OrdinalIgnoreCase)
+        || extension.Equals(".mp3", StringComparison.OrdinalIgnoreCase);
+    public async Task<string> Import(string name, Stream input)
+    {
+        var filename = Path.GetFileName(name);
+        var extension = Path.GetExtension(filename);
+        if (!IsSupported(extension)) throw new InvalidDataException("Select a WAV or MP3 file.");
+        Directory.CreateDirectory(folder);
+        var temp = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + extension);
+        try
+        {
+            await using (var file = File.Create(temp)) await input.CopyToAsync(file);
+            player.ValidateFile(temp);
+            File.Move(temp, Path.Combine(folder, filename), true);
+        }
+        finally { File.Delete(temp); }
+        return Path.GetFileNameWithoutExtension(filename);
+    }
+
+    public void Play(string name, string? outputDeviceId, float volume)
+    {
+        player.Stop();
+        if (string.IsNullOrWhiteSpace(name) || name is "None" or "Silence" or "Disabled" || volume <= 0) return;
+        var file = Files().FirstOrDefault(path =>
+            string.Equals(Path.GetFileNameWithoutExtension(path), name, StringComparison.OrdinalIgnoreCase));
+        if (file != null) player.PlayFile(file, outputDeviceId, volume);
+        else if (embedded.TryGetValue(name, out var resource))
+        {
+            using var stream = resources.GetManifestResourceStream(resource)!;
+            player.PlayWave(stream, outputDeviceId, volume);
+        }
+        else throw new FileNotFoundException("Notification sound is unavailable: " + name);
+    }
+
+    public void Dispose() => player.Dispose();
+}
