@@ -9,7 +9,7 @@ namespace PoeShared.Configuration;
 public sealed class CompositeConfigProvider : IConfigProvider, IDisposable
 {
     private readonly Dictionary<Type, ISection> sections = new();
-    private readonly SourceCache<IPoeEyeConfig, string> cache = new(config => config.GetType().FullName!);
+    private readonly SourceCache<IPoeEyeConfig, string> cache = new(config => ConfigKey(config.GetType()));
     private readonly CompositeDisposable subscriptions = new();
     private readonly Action save;
 
@@ -43,6 +43,8 @@ public sealed class CompositeConfigProvider : IConfigProvider, IDisposable
 
     private ISection Resolve(Type type) => sections.TryGetValue(type, out var section) ? section :
         throw new InvalidOperationException($"No configuration section for {type.FullName} is registered.");
+
+    private static string ConfigKey(Type type) => $"{type.Namespace}.{type.Name}";
 
     public void Dispose()
     {

@@ -1,16 +1,23 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks>
     <IsAotCompatible>true</IsAotCompatible>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Unity.Container" Version="5.11.7" />
+    <ProjectReference Include="../PoeShared.Audio/PoeShared.Audio.csproj" />
+    <ProjectReference Include="../PoeShared.Avalonia/PoeShared.Avalonia.csproj" />
+    <ProjectReference Include="../PoeShared.Configuration/PoeShared.Configuration.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
     <ProjectReference Include="../PoeShared.Audio.Windows/PoeShared.Audio.Windows.csproj" />
     <ProjectReference Include="../PoeShared.Avalonia.Windows/PoeShared.Avalonia.Windows.csproj" />
-    <ProjectReference Include="../PoeShared.Configuration/PoeShared.Configuration.csproj" />
     <ProjectReference Include="../PoeShared.Tray/PoeShared.Tray.csproj" />
     <ProjectReference Include="../PoeShared.Windows/PoeShared.Windows.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <Compile Remove="WindowsDesktopRegistrations.cs" />
   </ItemGroup>
 </Project>

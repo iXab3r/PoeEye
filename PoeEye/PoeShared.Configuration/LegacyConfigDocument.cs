@@ -49,6 +49,16 @@ public sealed class LegacyConfigDocument
         return new(root["TypeName"]?.GetValue<string>() == CombinedType ? root : Wrap(root));
     }
 
+    public JsonObject? GetSection(string type)
+    {
+        foreach (var item in items.OfType<JsonObject>())
+        {
+            if (item["TypeName"] is JsonValue name && name.TryGetValue<string>(out var value) && value == type)
+                return (item["ConfigValue"] as JsonObject)?.DeepClone().AsObject();
+        }
+        return null;
+    }
+
     public JsonObject GetOrAddSection(string assembly, string type, int version)
     {
         foreach (var item in items.OfType<JsonObject>())

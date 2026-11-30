@@ -52,6 +52,11 @@ public sealed class JsonConfigProvider<TConfig> : IConfigProvider<TConfig>, IDis
         }
     }
 
+    internal void Synchronize(Action action)
+    {
+        lock (gate) action();
+    }
+
     internal void Update(Action<TConfig> update)
     {
         lock (gate)
