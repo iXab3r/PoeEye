@@ -1,5 +1,8 @@
 using System.Reactive;
 using System.Reactive.Disposables;
+using System.Reactive.Subjects;
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using DynamicData;
 using PoeShared.Modularity;
 
@@ -11,27 +14,76 @@ public sealed class CompositeConfigProvider : IConfigProvider, IDisposable
     private readonly Dictionary<Type, ISection> sections = new();
     private readonly SourceCache<IPoeEyeConfig, string> cache = new(config => ConfigKey(config.GetType()));
     private readonly CompositeDisposable subscriptions = new();
+    private readonly Subject<Unit> changed = new();
+    private readonly ISubject<Unit> notifications;
     private readonly Action save;
+    private readonly ThreadLocal<SaveBatch?> activeBatch = new();
 
     public CompositeConfigProvider(Action save, IObservable<Unit> changes)
     {
         this.save = save;
-        ConfigHasChanged = changes;
-        // A root save can replace live section instances whose serialized values stayed the same.
-        subscriptions.Add(changes.Subscribe(_ => cache.Edit(update =>
-            update.AddOrUpdate(sections.Values.Select(section => section.Actual)))));
+        notifications = Subject.Synchronize(changed);
+        subscriptions.Add(changes.Subscribe(_ =>
+        {
+            // A root save can replace live section instances whose serialized values stayed the same.
+            cache.Edit(update => update.AddOrUpdate(sections.Values.Select(section => section.Actual)));
+            PublishChange();
+        }));
     }
 
-    public IObservable<Unit> ConfigHasChanged { get; }
+    public IObservable<Unit> ConfigHasChanged => notifications;
     public IObservableCache<IPoeEyeConfig, string> Configs => cache;
 
-    public void AddSection<T>(IConfigProvider<T> provider) where T : IPoeEyeConfig
+    public void AddSection<T>(IConfigProvider<T> provider) where T : IPoeEyeConfig =>
+        AddSectionCore(provider, null);
+
+    /// <summary>Includes an independently persisted section in aggregate saves when its live values change.</summary>
+    public void AddIndependentSection<T>(IConfigProvider<T> provider, JsonTypeInfo<T> contract) where T : IPoeEyeConfig =>
+        AddSectionCore(provider, contract);
+
+    private void AddSectionCore<T>(IConfigProvider<T> provider, JsonTypeInfo<T>? independentContract) where T : IPoeEyeConfig
     {
-        sections.Add(typeof(T), new Section<T>(provider));
-        subscriptions.Add(provider.WhenChanged.Subscribe(_ => cache.AddOrUpdate(provider.ActualConfig)));
+        var section = new Section<T>(provider, independentContract);
+        sections.Add(typeof(T), section);
+        cache.AddOrUpdate(provider.ActualConfig);
+        subscriptions.Add(provider.WhenChanged.Subscribe(snapshot =>
+        {
+            var changedValues = section.RecordSnapshot(snapshot);
+            cache.AddOrUpdate(provider.ActualConfig);
+            if (changedValues) PublishChange();
+        }));
     }
 
-    public void Save() => save();
+    public void Save()
+    {
+        if (activeBatch.Value != null)
+        {
+            SaveSections();
+            return;
+        }
+
+        var batch = new SaveBatch();
+        activeBatch.Value = batch;
+        try { SaveSections(); }
+        finally
+        {
+            activeBatch.Value = null;
+            if (batch.Changed) PublishChange();
+        }
+    }
+
+    private void SaveSections()
+    {
+        // The shared backing file is committed once for all of its sections.
+        save();
+        foreach (var section in sections.Values) section.SaveIfChanged();
+    }
+
+    private void PublishChange()
+    {
+        if (activeBatch.Value is { } batch) batch.Changed = true;
+        else notifications.OnNext(Unit.Default);
+    }
 
     public void Save(IPoeEyeConfig config)
     {
@@ -49,18 +101,59 @@ public sealed class CompositeConfigProvider : IConfigProvider, IDisposable
     public void Dispose()
     {
         subscriptions.Dispose();
+        changed.Dispose();
+        activeBatch.Dispose();
         cache.Dispose();
+    }
+
+    private sealed class SaveBatch
+    {
+        public bool Changed { get; set; }
     }
 
     private interface ISection
     {
         IPoeEyeConfig Actual { get; }
         void Save(IPoeEyeConfig item);
+        void SaveIfChanged();
     }
 
-    private sealed class Section<T>(IConfigProvider<T> provider) : ISection where T : IPoeEyeConfig
+    private sealed class Section<T> : ISection where T : IPoeEyeConfig
     {
+        private readonly IConfigProvider<T> provider;
+        private readonly JsonTypeInfo<T>? contract;
+        private byte[]? saved;
+
+        public Section(IConfigProvider<T> provider, JsonTypeInfo<T>? contract)
+        {
+            this.provider = provider;
+            this.contract = contract;
+            RecordSnapshot(provider.ActualConfig);
+        }
+
         public IPoeEyeConfig Actual => provider.ActualConfig;
-        public void Save(IPoeEyeConfig item) => provider.Save((T)item);
+
+        public void Save(IPoeEyeConfig item)
+        {
+            provider.Save((T)item);
+            RecordSnapshot(provider.ActualConfig);
+        }
+
+        public void SaveIfChanged()
+        {
+            if (contract == null) return;
+            var current = provider.ActualConfig;
+            var snapshot = JsonSerializer.SerializeToUtf8Bytes(current, contract);
+            if (snapshot.AsSpan().SequenceEqual(Volatile.Read(ref saved))) return;
+            Save(current);
+        }
+
+        public bool RecordSnapshot(T snapshot)
+        {
+            if (contract == null) return false;
+            var next = JsonSerializer.SerializeToUtf8Bytes(snapshot, contract);
+            var previous = Interlocked.Exchange(ref saved, next);
+            return !next.AsSpan().SequenceEqual(previous);
+        }
     }
 }

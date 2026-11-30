@@ -10,7 +10,7 @@ internal sealed class Factory<TOut, TIn1> : IFactory<TOut, TIn1>, INamedFactory<
 
     public Factory(IUnityContainer container)
     {
-        Guard.ArgumentNotNull(container, nameof(container));
+        if (container is null) throw new System.ArgumentNullException(nameof(container));
 
         this.container = container;
     }

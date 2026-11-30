@@ -5,4 +5,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../PoeShared.Native/Resources/Notifications/*.wav"
+                      Link="Resources/Notifications/%(Filename)%(Extension)"
+                      LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

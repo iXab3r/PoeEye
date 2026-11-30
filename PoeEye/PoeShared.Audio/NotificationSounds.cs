@@ -5,20 +5,24 @@ namespace PoeShared.Audio;
 public sealed class NotificationSounds : IAudioNotificationsManager
 {
     private readonly ISoundPlayer player;
-    private readonly Assembly resources;
     private readonly string folder;
     private readonly string[] folders;
-    private readonly Dictionary<string, string> embedded;
+    private readonly Dictionary<string, (Assembly Assembly, string Name)> embedded = new(StringComparer.OrdinalIgnoreCase);
 
     public NotificationSounds(ISoundPlayer player, Assembly resources, string folder, params string[] fallbackFolders)
+        : this(player, [resources], folder, fallbackFolders) { }
+
+    public NotificationSounds(ISoundPlayer player, IReadOnlyList<Assembly> resourceAssemblies, string folder, params string[] fallbackFolders)
     {
         this.player = player;
-        this.resources = resources;
         this.folder = folder;
         folders = [folder, .. fallbackFolders];
-        embedded = resources.GetManifestResourceNames()
-            .Where(name => name.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
-            .ToDictionary(name => Path.GetFileNameWithoutExtension(name), StringComparer.OrdinalIgnoreCase);
+        foreach (var assembly in resourceAssemblies)
+        {
+            foreach (var name in assembly.GetManifestResourceNames())
+                if (name.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
+                    embedded.TryAdd(Path.GetFileNameWithoutExtension(name), (assembly, name));
+        }
     }
 
     private IEnumerable<string> Files() => folders.Where(Directory.Exists)
@@ -55,7 +59,7 @@ public sealed class NotificationSounds : IAudioNotificationsManager
         if (file != null) player.PlayFile(file, outputDeviceId, volume);
         else if (embedded.TryGetValue(name, out var resource))
         {
-            using var stream = resources.GetManifestResourceStream(resource)!;
+            using var stream = resource.Assembly.GetManifestResourceStream(resource.Name)!;
             player.PlayWave(stream, outputDeviceId, volume);
         }
         else throw new FileNotFoundException("Notification sound is unavailable: " + name);

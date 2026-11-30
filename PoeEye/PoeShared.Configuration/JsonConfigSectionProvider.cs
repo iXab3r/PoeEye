@@ -27,6 +27,8 @@ public sealed class JsonConfigSectionProvider<TRoot, TSection> : IConfigProvider
             .Select(json => JsonSerializer.Deserialize(json, contract) ?? throw new JsonException("Expected a configuration section."));
     }
 
+    public bool IsBackedBy(JsonConfigProvider<TRoot> provider) => ReferenceEquals(root, provider);
+
     public TSection ActualConfig => select(root.ActualConfig);
     public IObservable<TSection> WhenChanged { get; }
 

@@ -8,6 +8,7 @@ using PoeShared.Input.Windows;
 using PoeShared.Overlays;
 using PoeShared.Overlays.Windows;
 using PoeShared.Prism;
+using System.ComponentModel;
 using PoeShared.Reporting;
 using PoeShared.Reporting.Windows;
 using PoeShared.Services;
@@ -15,6 +16,7 @@ using PoeShared.Services.Windows;
 using PoeShared.Tray;
 using Unity;
 using Unity.Extension;
+using Unity.Lifetime;
 
 namespace PoeShared.Avalonia.Unity;
 
@@ -55,31 +57,42 @@ public sealed class WindowsDesktopRegistrations : UnityContainerExtension
             var post = DesktopRegistration.PostOnUi(c);
             return (title, png, click, doubleClick, menu) => NotificationAreaIcon.Create(title, png, click, doubleClick, menu, post);
         });
-        DesktopRegistration.Register<IFactory<IStartupManager, StartupManagerArgs>>(Container,
-            c => new StartupManagerFactory(legacyStartupRunValue, startupTaskAlias,
-                c.IsRegistered<IAppArguments>() ? c.Resolve<IAppArguments>().AutostartFlag : null,
-                DesktopRegistration.PostOnUi(c), c.Resolve<ISessionDiagnostics>()));
+        DesktopRegistration.Register(Container, c =>
+        {
+            var fallbackFlag = c.IsRegistered<IAppArguments>() ? c.Resolve<IAppArguments>().AutostartFlag : null;
+            var diagnostics = c.Resolve<ISessionDiagnostics>();
+            return new StartupOptions(legacyStartupRunValue, startupTaskAlias, fallbackFlag, DesktopRegistration.PostOnUi(c),
+                ex => diagnostics.Report(ex.Message));
+        });
+        Container.RegisterProduct<IStartupManager, ConfiguredStartupManager>(new ContainerControlledLifetimeManager());
+        Container.RegisterClosedFactory<IStartupManager, StartupManagerArgs>();
     }
 
-    private sealed class StartupManagerFactory(string? legacyRunValue, (string Primary, string Legacy)? taskAlias, string? autostartFlag, Action<Action> post, ISessionDiagnostics diagnostics)
-        : IFactory<IStartupManager, StartupManagerArgs>
-    {
-        private readonly object gate = new();
-        private IStartupManager? instance;
+    private sealed record StartupOptions(string? LegacyRunValue, (string Primary, string Legacy)? TaskAlias,
+        string? FallbackFlag, Action<Action> PostOnUi, Action<Exception> ReportError);
 
-        public IStartupManager Create(StartupManagerArgs args)
+    private sealed class ConfiguredStartupManager : IStartupManager
+    {
+        private readonly WindowsStartupManager manager;
+
+        public ConfiguredStartupManager(StartupManagerArgs args, StartupOptions options)
         {
-            lock (gate)
-            {
-                if (instance != null) return instance;
-                var executable = args.ExecutablePath ?? throw new ArgumentException("Startup executable is required.", nameof(args));
-                var task = args.UniqueAppName ?? throw new ArgumentException("Startup task name is required.", nameof(args));
-                var arguments = string.Join(" ", new[] { args.AutostartFlag ?? autostartFlag, args.CommandLineArgs }.Where(arg => !string.IsNullOrWhiteSpace(arg)));
-                var legacyTaskName = taskAlias is { } alias && string.Equals(alias.Primary, task, StringComparison.OrdinalIgnoreCase)
-                    ? alias.Legacy : null;
-                return instance = new WindowsStartupManager(executable, task, arguments, legacyRunValue, post, ex => diagnostics.Report(ex.Message), legacyTaskName);
-            }
+            var executable = args.ExecutablePath ?? throw new ArgumentException("Startup executable is required.", nameof(args));
+            var task = args.UniqueAppName ?? throw new ArgumentException("Startup task name is required.", nameof(args));
+            var arguments = string.Join(" ", new[] { args.AutostartFlag ?? options.FallbackFlag, args.CommandLineArgs }
+                .Where(arg => !string.IsNullOrWhiteSpace(arg)));
+            var legacyTask = options.TaskAlias is { } alias && string.Equals(alias.Primary, task, StringComparison.OrdinalIgnoreCase)
+                ? alias.Legacy : null;
+            manager = new WindowsStartupManager(executable, task, arguments, options.LegacyRunValue,
+                options.PostOnUi, options.ReportError, legacyTask);
+            manager.PropertyChanged += (_, e) => PropertyChanged?.Invoke(this, e);
         }
+
+        public bool IsReady => manager.IsReady;
+        public bool IsRegistered => manager.IsRegistered;
+        public event PropertyChangedEventHandler? PropertyChanged;
+        public bool Register() => manager.Register();
+        public bool Unregister() => manager.Unregister();
     }
 
     private sealed class CaptureDeviceProvider(IAudioDevices devices) : ICaptureAudioDevicesProvider

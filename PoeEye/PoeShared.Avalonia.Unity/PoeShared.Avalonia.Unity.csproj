@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../PoeShared/Prism/Factory`2.cs" Link="Factory`2.cs" />
     <PackageReference Include="Unity.Container" Version="5.11.7" />
     <ProjectReference Include="../PoeShared.Audio/PoeShared.Audio.csproj" />
     <ProjectReference Include="../PoeShared.Avalonia/PoeShared.Avalonia.csproj" />
