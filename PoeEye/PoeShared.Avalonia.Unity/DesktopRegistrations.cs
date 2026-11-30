@@ -32,6 +32,8 @@ public sealed class AvaloniaDesktopRegistrations(IClassicDesktopStyleApplication
             c => new DelegateFactory<IAudioNotificationSelectorViewModel>(
                 () => new AudioNotificationSelectorViewModel(c.Resolve<IAudioNotificationsManager>())));
         DesktopRegistration.Register(Container, c => new ProblemReportService(c.Resolve<IProblemReportPlatform>()));
+        DesktopRegistration.Register<IErrorMonitorViewModel>(Container, c => new AvaloniaErrorMonitorViewModel(
+            c.Resolve<IAppArguments>(), c.Resolve<IErrorReportingService>(), c.Resolve<IScheduler>(WellKnownSchedulers.UI)));
         DesktopRegistration.Register<ISessionDiagnostics>(Container, c =>
         {
             var app = c.Resolve<IAppConfig>();

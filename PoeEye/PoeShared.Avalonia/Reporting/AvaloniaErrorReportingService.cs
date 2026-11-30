@@ -5,7 +5,7 @@ using PoeShared.UI;
 namespace PoeShared.Reporting;
 
 public sealed class AvaloniaErrorReportingService(ProblemReportService presenter,
-    Func<(Window Owner, ProblemReportRequest Request)> host, Action<Exception> onFailure) : IErrorReportingService
+    Func<(Window Owner, ProblemReportRequest Request)> host, Action<Exception> onFailure) : IAsyncErrorReportingService
 {
     private readonly object gate = new();
     private readonly List<IErrorReportItemProvider> providers = [];

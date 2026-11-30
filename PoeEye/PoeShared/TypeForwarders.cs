@@ -30,3 +30,4 @@ using System.Runtime.CompilerServices;
 [assembly: TypeForwardedTo(typeof(PoeShared.Prism.WellKnownSchedulers))]
 [assembly: TypeForwardedTo(typeof(PoeShared.Prism.WellKnownDispatchers))]
 [assembly: TypeForwardedTo(typeof(PoeShared.Modularity.IConfigProvider))]
+[assembly: TypeForwardedTo(typeof(PoeShared.Scaffolding.ICommandWrapper))]
