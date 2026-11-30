@@ -29,3 +29,4 @@ using System.Runtime.CompilerServices;
 [assembly: TypeForwardedTo(typeof(PoeShared.Scaffolding.IReadOnlyObservableCollection<>))]
 [assembly: TypeForwardedTo(typeof(PoeShared.Prism.WellKnownSchedulers))]
 [assembly: TypeForwardedTo(typeof(PoeShared.Prism.WellKnownDispatchers))]
+[assembly: TypeForwardedTo(typeof(PoeShared.Modularity.IConfigProvider))]

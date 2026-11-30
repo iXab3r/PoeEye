@@ -1,3 +1,4 @@
+using System.Reactive;
 using System.Linq.Expressions;
 using System.Reactive.Linq;
 using System.Reactive.Subjects;
@@ -14,6 +15,7 @@ public sealed class JsonConfigProvider<TConfig> : IConfigProvider<TConfig>, IDis
     private readonly JsonTypeInfo<TConfig> contract;
     private readonly Action<TConfig> write;
     private readonly BehaviorSubject<byte[]> changes;
+    private readonly Subject<Unit> saved = new();
     private TConfig actualConfig;
 
     public JsonConfigProvider(JsonTypeInfo<TConfig> contract, Func<TConfig> read, Action<TConfig> write)
@@ -27,6 +29,7 @@ public sealed class JsonConfigProvider<TConfig> : IConfigProvider<TConfig>, IDis
 
     public TConfig ActualConfig => Volatile.Read(ref actualConfig);
     public IObservable<TConfig> WhenChanged { get; }
+    public IObservable<Unit> WhenSaved => saved;
 
     public IObservable<T> ListenTo<T>(Expression<Func<TConfig, T>> fieldToMonitor) =>
         WhenChanged.Select(fieldToMonitor.Compile(preferInterpretation: true)).DistinctUntilChanged();
@@ -38,11 +41,14 @@ public sealed class JsonConfigProvider<TConfig> : IConfigProvider<TConfig>, IDis
         {
             var snapshot = JsonSerializer.SerializeToUtf8Bytes(config, contract);
             // Also write on the first save of an imported profile, even if the user kept its values.
-            var saved = Deserialize(snapshot);
-            write(saved);
-            if (changes.Value.AsSpan().SequenceEqual(snapshot)) return;
-            if (!ReferenceEquals(config, actualConfig)) Volatile.Write(ref actualConfig, saved);
-            changes.OnNext(snapshot);
+            var persisted = Deserialize(snapshot);
+            write(persisted);
+            if (!changes.Value.AsSpan().SequenceEqual(snapshot))
+            {
+                if (!ReferenceEquals(config, actualConfig)) Volatile.Write(ref actualConfig, persisted);
+                changes.OnNext(snapshot);
+            }
+            saved.OnNext(Unit.Default);
         }
     }
 
@@ -64,7 +70,11 @@ public sealed class JsonConfigProvider<TConfig> : IConfigProvider<TConfig>, IDis
     private TConfig Deserialize(byte[] snapshot) =>
         JsonSerializer.Deserialize(snapshot, contract) ?? throw new JsonException("Expected a configuration object.");
 
-    public void Dispose() => changes.Dispose();
+    public void Dispose()
+    {
+        saved.Dispose();
+        changes.Dispose();
+    }
 }
 
 public static class ConfigProviderExtensions

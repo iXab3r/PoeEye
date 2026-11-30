@@ -4,7 +4,7 @@ using JetBrains.Annotations;
 namespace PoeShared.Modularity;
 
 public interface IConfigProvider<TConfig>
-    where TConfig : IPoeEyeConfig, new()
+    where TConfig : IPoeEyeConfig
 {
     TConfig ActualConfig { [NotNull] get; }
 
