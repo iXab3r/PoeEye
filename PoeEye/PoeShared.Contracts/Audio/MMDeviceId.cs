@@ -1,4 +1,4 @@
-﻿using Newtonsoft.Json;
+using System.Runtime.Serialization;
 
 namespace PoeShared.Audio.Models;
 
@@ -18,7 +18,7 @@ public readonly struct MMDeviceId
 
     public string Name { get; }
 
-    [JsonIgnore]
+    [IgnoreDataMember]
     public bool IsEmpty => string.IsNullOrEmpty(LineId);
 
     public override string ToString()

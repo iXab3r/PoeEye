@@ -29,6 +29,8 @@ public interface IAppConfig
     /// "AppName" subfolder either in %appdata% (roaming) or "data" folder
     /// </summary>
     string RoamingAppDataDirectory { [CanBeNull] get; }
+
+    string SharedAppDataDirectory => RoamingAppDataDirectory;
     
     /// <summary>
     /// "AppName" subfolder in %localappdata% or appdomain if "data" folder is specified

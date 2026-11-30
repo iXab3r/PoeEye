@@ -11,6 +11,9 @@ internal sealed class WindowsSoundPlayer(Action<Action> post) : ISoundPlayer
     private MMDevice? output;
     private MemoryStream? buffer;
     private bool disposed;
+    private TaskCompletionSource? playback;
+
+    public Task PlaybackCompletion => playback?.Task ?? Task.CompletedTask;
 
     private static WaveStream OpenFile(string path) =>
         Path.GetExtension(path).Equals(".wav", StringComparison.OrdinalIgnoreCase)
@@ -45,7 +48,17 @@ internal sealed class WindowsSoundPlayer(Action<Action> post) : ISoundPlayer
             source = open();
             var gain = new VolumeSampleProvider(source.ToSampleProvider()) { Volume = volume };
             var current = player = new WasapiPlayerBuilder().WithDevice(output).WithLatency(80).Build();
-            current.PlaybackStopped += (_, _) => post(() => { if (player == current) Stop(); });
+            playback = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            current.PlaybackStopped += (_, args) => post(() =>
+            {
+                if (player != current) return;
+                if (args.Exception != null && playback is { } failed)
+                {
+                    failed.TrySetException(args.Exception);
+                    _ = failed.Task.Exception;
+                }
+                Stop();
+            });
             current.Init(gain.ToWaveProvider());
             current.Play();
         }
@@ -54,6 +67,9 @@ internal sealed class WindowsSoundPlayer(Action<Action> post) : ISoundPlayer
 
     public void Stop()
     {
+        var completed = playback;
+        playback = null;
+        completed?.TrySetResult();
         var previous = player;
         player = null;
         previous?.Dispose();

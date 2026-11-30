@@ -2,7 +2,7 @@ using System.Reflection;
 
 namespace PoeShared.Audio;
 
-public sealed class NotificationSounds : IDisposable
+public sealed class NotificationSounds : IAudioNotificationsManager
 {
     private readonly ISoundPlayer player;
     private readonly Assembly resources;
@@ -49,7 +49,7 @@ public sealed class NotificationSounds : IDisposable
     public void Play(string name, string? outputDeviceId, float volume)
     {
         player.Stop();
-        if (string.IsNullOrWhiteSpace(name) || volume <= 0) return;
+        if (string.IsNullOrWhiteSpace(name) || name is "None" or "Disabled" or "Silence" || volume <= 0) return;
         var file = Files().FirstOrDefault(path =>
             string.Equals(Path.GetFileNameWithoutExtension(path), name, StringComparison.OrdinalIgnoreCase));
         if (file != null) player.PlayFile(file, outputDeviceId, volume);
@@ -59,6 +59,19 @@ public sealed class NotificationSounds : IDisposable
             player.PlayWave(stream, outputDeviceId, volume);
         }
         else throw new FileNotFoundException("Notification sound is unavailable: " + name);
+    }
+
+    public async Task PlayAsync(string name, string? outputDeviceId, float volume, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Play(name, outputDeviceId, volume);
+        var completion = player.PlaybackCompletion;
+        try { await completion.WaitAsync(cancellationToken); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            if (ReferenceEquals(player.PlaybackCompletion, completion)) Stop();
+            throw;
+        }
     }
 
     public void Stop() => player.Stop();

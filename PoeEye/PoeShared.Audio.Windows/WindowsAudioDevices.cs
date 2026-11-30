@@ -4,7 +4,7 @@ using NAudio.CoreAudioApi;
 namespace PoeShared.Audio.Windows;
 
 // Owns the live endpoints for one direction. Device notifications and UI commands are serialized on the UI thread.
-internal sealed class WindowsAudioDevices : IAudioDevices
+internal sealed class WindowsAudioDevices : IAudioEndpointDevices
 {
     private sealed class Line : IDisposable
     {
@@ -150,6 +150,23 @@ internal sealed class WindowsAudioDevices : IAudioDevices
         if (Group) groupLevel = value;
         foreach (var line in Selected)
             TryDevice(() => WriteLevel(line, value));
+        StateChanged?.Invoke();
+    }
+
+    public bool? ReadMute(string id) => lines.TryGetValue(id, out var line) ? line.LastMute : null;
+    public float? ReadLevel(string id) => lines.TryGetValue(id, out var line) ? line.LastLevel : null;
+
+    public void SetMute(string id, bool value)
+    {
+        if (!lines.TryGetValue(id, out var line)) return;
+        TryDevice(() => WriteMute(line, value));
+        StateChanged?.Invoke();
+    }
+
+    public void SetLevel(string id, float value)
+    {
+        if (!lines.TryGetValue(id, out var line)) return;
+        TryDevice(() => WriteLevel(line, Math.Clamp(value, 0, 1)));
         StateChanged?.Invoke();
     }
 

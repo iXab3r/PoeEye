@@ -46,6 +46,16 @@ public sealed class JsonConfigProvider<TConfig> : IConfigProvider<TConfig>, IDis
         }
     }
 
+    internal void Update(Action<TConfig> update)
+    {
+        lock (gate)
+        {
+            var snapshot = Deserialize(JsonSerializer.SerializeToUtf8Bytes(actualConfig, contract));
+            update(snapshot);
+            Save(snapshot);
+        }
+    }
+
     internal void SaveCurrent()
     {
         lock (gate) Save(actualConfig);

@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Avalonia.Input;
-using Avalonia.Threading;
+using System.Reactive.Concurrency;
 using Avalonia.Win32.Input;
 
 using static PoeShared.Input.Windows.WindowsHookInterop;
@@ -11,34 +11,70 @@ namespace PoeShared.Input.Windows;
 // Only configured inputs enter the state machine. Both assignments can hold the same action at once.
 internal sealed class WindowsHotkeyListener<TAction> : IDisposable where TAction : notnull
 {
-    private sealed record Registration(TAction Action, KeyModifiers Modifiers, bool Ignore, bool Suppress);
+    private sealed record Registration(TAction Action, KeyModifiers Modifiers, bool Ignore, bool Suppress, bool HandleApplicationKeys);
     private readonly Dictionary<int, List<Registration>> bindings = new();
     private readonly Dictionary<int, List<Registration>> active = new();
     private readonly HashSet<int> down = new(), suppressed = new();
     private readonly Action<TAction, bool> changed;
     private readonly HookProc keyboard, mouse;
-    private nint keyboardHook, mouseHook;
-    private bool disposed;
+    private readonly IScheduler input, ui;
+    private readonly IWindowTracker foreground;
+    private readonly Thread? thread;
+    private readonly TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private uint threadId;
+    private int disposed;
 
-    public WindowsHotkeyListener(IEnumerable<KeyValuePair<TAction, HotkeyBinding>> entries, Action<TAction, bool> changed)
+    public WindowsHotkeyListener(IEnumerable<KeyValuePair<TAction, HotkeyBinding>> entries, Action<TAction, bool> changed, IScheduler input, IScheduler ui, IWindowTracker foreground)
     {
         this.changed = changed;
+        this.input = input;
+        this.ui = ui;
+        this.foreground = foreground;
         foreach (var (action, binding) in entries)
         foreach (var chord in new[] { binding.Primary, binding.Alternative }.Distinct().OfType<Shortcut>())
         {
             int code = chord.Mouse == MouseKey.None ? KeyInterop.VirtualKeyFromKey(chord.Key) : -(int)chord.Mouse;
             if (code == 0) continue;
             if (!bindings.TryGetValue(code, out var registrations)) bindings[code] = registrations = [];
-            registrations.Add(new(action, chord.Modifiers, binding.IgnoreModifiers && !binding.HasModifiers, binding.Suppress));
+            registrations.Add(new(action, chord.Modifiers, binding.IgnoreModifiers && !binding.HasModifiers,
+                binding.SuppressKey(chord), binding.HandleApplicationKeys));
         }
         keyboard = OnKeyboard;
         mouse = OnMouse;
+        if (bindings.Count == 0) return;
+
+        thread = new Thread(Run) { Name = "PoeShared global hotkeys", IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        started.Task.GetAwaiter().GetResult();
+    }
+
+    private void Run()
+    {
+        nint keyboardHook = 0, mouseHook = 0;
         try
         {
-            if (bindings.Count != 0) keyboardHook = Install(13, keyboard);
+            threadId = GetCurrentThreadId();
+            // Ensure Dispose can post to the message queue before signaling startup.
+            PeekMessageW(out _, 0, 0, 0, 0);
+            keyboardHook = Install(13, keyboard);
             if (bindings.Keys.Any(code => code < 0)) mouseHook = Install(14, mouse);
+            started.TrySetResult();
+            while (GetMessageW(out var message, 0, 0, 0) > 0)
+            {
+                TranslateMessage(in message);
+                DispatchMessageW(in message);
+            }
         }
-        catch { Dispose(); throw; }
+        catch (Exception ex)
+        {
+            if (!started.TrySetException(ex)) System.Diagnostics.Trace.TraceError(ex.ToString());
+        }
+        finally
+        {
+            if (mouseHook != 0) UnhookWindowsHookEx(mouseHook);
+            if (keyboardHook != 0) UnhookWindowsHookEx(keyboardHook);
+        }
     }
 
     private static nint Install(int id, HookProc callback)
@@ -53,7 +89,8 @@ internal sealed class WindowsHotkeyListener<TAction> : IDisposable where TAction
         {
             int vk = Marshal.ReadInt32(data);
             bool pressed = (Marshal.ReadInt32(data, 8) & 0x80) == 0;
-            if (!pressed && Modifier(vk) is var modifier && modifier != 0)
+            var modifier = Modifier(vk);
+            if (!pressed && modifier != 0 && GetAsyncKeyState(OtherModifierKey(vk)) >= 0)
             {
                 foreach (var pair in active.ToArray())
                     Release(pair.Key, pair.Value.Where(r => (r.Modifiers & modifier) != 0).ToList());
@@ -96,7 +133,12 @@ internal sealed class WindowsHotkeyListener<TAction> : IDisposable where TAction
         }
         if (!down.Add(code)) return suppressed.Contains(code);
         var modifiers = CurrentModifiers();
-        var matches = registrations.Where(r => r.Ignore || r.Modifiers == modifiers).Distinct().ToList();
+        var self = Modifier(code);
+        if (self != 0 && GetAsyncKeyState(OtherModifierKey(code)) >= 0) modifiers &= ~self;
+
+        bool ownWindow = registrations.Any(item => !item.HandleApplicationKeys) && foreground.IsApplicationActive;
+        var matches = registrations.Where(r => (r.HandleApplicationKeys || !ownWindow) &&
+            (r.Ignore || r.Modifiers == modifiers)).Distinct().ToList();
         if (matches.Count == 0) return false;
         foreach (var action in matches.Select(r => r.Action).Distinct())
             if (!Active(action)) Notify(action, true);
@@ -115,14 +157,20 @@ internal sealed class WindowsHotkeyListener<TAction> : IDisposable where TAction
     }
 
     private bool Active(TAction action) => active.Values.Any(list => list.Any(r => EqualityComparer<TAction>.Default.Equals(r.Action, action)));
+
     private void Notify(TAction action, bool pressed) =>
-        Dispatcher.UIThread.Post(() => { if (!disposed) changed(action, pressed); });
+        input.Schedule(() => ui.Schedule(() =>
+        {
+            if (Volatile.Read(ref disposed) == 0) changed(action, pressed);
+        }));
 
     private static KeyModifiers Modifier(int vk) => vk switch
     {
         0xA0 or 0xA1 => KeyModifiers.Shift, 0xA2 or 0xA3 => KeyModifiers.Control,
         0xA4 or 0xA5 => KeyModifiers.Alt, 0x5B or 0x5C => KeyModifiers.Meta, _ => 0
     };
+
+    private static int OtherModifierKey(int vk) => vk switch { 0x5B => 0x5C, 0x5C => 0x5B, _ => vk ^ 1 };
 
     private static KeyModifiers CurrentModifiers()
     {
@@ -136,10 +184,8 @@ internal sealed class WindowsHotkeyListener<TAction> : IDisposable where TAction
 
     public void Dispose()
     {
-        disposed = true;
-        if (keyboardHook != 0) UnhookWindowsHookEx(keyboardHook);
-        if (mouseHook != 0) UnhookWindowsHookEx(mouseHook);
-        keyboardHook = mouseHook = 0;
+        if (Interlocked.Exchange(ref disposed, 1) != 0 || thread == null) return;
+        PostThreadMessageW(threadId, 0x12, 0, 0);
+        thread.Join();
     }
-
 }

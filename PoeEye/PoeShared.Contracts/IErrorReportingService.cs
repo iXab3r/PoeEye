@@ -16,6 +16,23 @@ public interface IErrorReportingService
     /// </summary>
     void ReportProblem(PoeShared.UI.ExceptionDialogConfig config);
 
+    Task ShowAsync(PoeShared.UI.ExceptionDialogConfig config)
+    {
+        ReportProblem(config);
+        return Task.CompletedTask;
+    }
+
+    void HandleUnobservedException(UnobservedTaskExceptionEventArgs args)
+    {
+        if (args.Observed) return;
+        if (UnobservedExceptionFilter.IsKnown(args.Exception.InnerException))
+        {
+            args.SetObserved();
+            return;
+        }
+        ReportProblem(args.Exception);
+    }
+
     void SetReportConsumer(IErrorReportHandler reportHandler);
 
     IDisposable AddReportItemProvider(IErrorReportItemProvider reportItemProvider);

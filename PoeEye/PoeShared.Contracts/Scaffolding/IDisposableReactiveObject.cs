@@ -1,5 +1,6 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using JetBrains.Annotations;
+using System.Reactive.Disposables;
 
 namespace PoeShared.Scaffolding;
 

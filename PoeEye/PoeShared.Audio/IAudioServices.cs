@@ -8,6 +8,7 @@ public interface IAudioServices
 
 public interface ISoundPlayer : IDisposable
 {
+    Task PlaybackCompletion => Task.CompletedTask;
     void ValidateFile(string path);
     void PlayFile(string path, string? outputDeviceId, float volume);
     /// <summary>The caller owns the stream and may dispose it when this method returns.</summary>
