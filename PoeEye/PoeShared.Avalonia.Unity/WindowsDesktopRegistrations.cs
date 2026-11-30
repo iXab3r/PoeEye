@@ -1,3 +1,4 @@
+using PoeShared.Modularity;
 using System.Reactive.Concurrency;
 using PoeShared.Audio;
 using PoeShared.Audio.Windows;
@@ -17,8 +18,20 @@ using Unity.Extension;
 
 namespace PoeShared.Avalonia.Unity;
 
-public sealed class WindowsDesktopRegistrations(string? legacyStartupRunValue = null) : UnityContainerExtension
+public sealed class WindowsDesktopRegistrations : UnityContainerExtension
 {
+    private readonly string? legacyStartupRunValue;
+    private readonly (string Primary, string Legacy)? startupTaskAlias;
+
+    public WindowsDesktopRegistrations(string? legacyStartupRunValue = null)
+        : this(legacyStartupRunValue, null) { }
+
+    public WindowsDesktopRegistrations(string? legacyStartupRunValue, (string Primary, string Legacy)? startupTaskAlias)
+    {
+        this.legacyStartupRunValue = legacyStartupRunValue;
+        this.startupTaskAlias = startupTaskAlias;
+    }
+
     protected override void Initialize()
     {
         Container.RegisterInstance<IScheduler>(WellKnownSchedulers.InputHook, ImmediateScheduler.Instance);
@@ -43,10 +56,12 @@ public sealed class WindowsDesktopRegistrations(string? legacyStartupRunValue = 
             return (title, png, click, doubleClick, menu) => NotificationAreaIcon.Create(title, png, click, doubleClick, menu, post);
         });
         DesktopRegistration.Register<IFactory<IStartupManager, StartupManagerArgs>>(Container,
-            c => new StartupManagerFactory(legacyStartupRunValue, DesktopRegistration.PostOnUi(c), c.Resolve<ISessionDiagnostics>()));
+            c => new StartupManagerFactory(legacyStartupRunValue, startupTaskAlias,
+                c.IsRegistered<IAppArguments>() ? c.Resolve<IAppArguments>().AutostartFlag : null,
+                DesktopRegistration.PostOnUi(c), c.Resolve<ISessionDiagnostics>()));
     }
 
-    private sealed class StartupManagerFactory(string? legacyRunValue, Action<Action> post, ISessionDiagnostics diagnostics)
+    private sealed class StartupManagerFactory(string? legacyRunValue, (string Primary, string Legacy)? taskAlias, string? autostartFlag, Action<Action> post, ISessionDiagnostics diagnostics)
         : IFactory<IStartupManager, StartupManagerArgs>
     {
         private readonly object gate = new();
@@ -59,8 +74,10 @@ public sealed class WindowsDesktopRegistrations(string? legacyStartupRunValue = 
                 if (instance != null) return instance;
                 var executable = args.ExecutablePath ?? throw new ArgumentException("Startup executable is required.", nameof(args));
                 var task = args.UniqueAppName ?? throw new ArgumentException("Startup task name is required.", nameof(args));
-                var arguments = string.Join(" ", new[] { args.AutostartFlag, args.CommandLineArgs }.Where(arg => !string.IsNullOrWhiteSpace(arg)));
-                return instance = new WindowsStartupManager(executable, task, arguments, legacyRunValue, post, ex => diagnostics.Report(ex.Message));
+                var arguments = string.Join(" ", new[] { args.AutostartFlag ?? autostartFlag, args.CommandLineArgs }.Where(arg => !string.IsNullOrWhiteSpace(arg)));
+                var legacyTaskName = taskAlias is { } alias && string.Equals(alias.Primary, task, StringComparison.OrdinalIgnoreCase)
+                    ? alias.Legacy : null;
+                return instance = new WindowsStartupManager(executable, task, arguments, legacyRunValue, post, ex => diagnostics.Report(ex.Message), legacyTaskName);
             }
         }
     }

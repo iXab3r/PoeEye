@@ -5,7 +5,7 @@ using PoeShared.UI;
 namespace PoeShared.Reporting;
 
 public sealed class AvaloniaErrorReportingService(ProblemReportService presenter,
-    Func<(Window Owner, ProblemReportRequest Request)> host, Action<Exception> onFailure) : IAsyncErrorReportingService
+    Func<(Window Owner, ProblemReportRequest Request)> host, Action<Exception> onFailure) : IAsyncErrorReportingService, IUnobservedExceptionPolicy
 {
     private readonly object gate = new();
     private readonly List<IErrorReportItemProvider> providers = [];
@@ -32,23 +32,23 @@ public sealed class AvaloniaErrorReportingService(ProblemReportService presenter
         return new Registration(() => { lock (gate) list.Remove(value); });
     }
 
-    public void HandleUnobservedException(UnobservedTaskExceptionEventArgs e)
+    public bool ShouldReportUnobservedException(UnobservedTaskExceptionEventArgs e)
     {
-        if (e.Observed) return;
-        if (UnobservedExceptionFilter.IsKnown(e.Exception.InnerException))
-        {
-            e.SetObserved();
-            return;
-        }
+        if (!ErrorReportingServiceExtensions.IsUnexpected(e)) return false;
         IExceptionInterceptor[] current;
         lock (gate) current = interceptors.ToArray();
         foreach (var interceptor in current)
         {
             try { interceptor.Handle(e); }
             catch (Exception ex) { onFailure(ex); }
-            if (e.Observed) return;
+            if (e.Observed) return false;
         }
-        if (Interlocked.Exchange(ref unobservedReportPending, 1) != 0) return;
+        return true;
+    }
+
+    public void HandleUnobservedException(UnobservedTaskExceptionEventArgs e)
+    {
+        if (!ShouldReportUnobservedException(e) || Interlocked.Exchange(ref unobservedReportPending, 1) != 0) return;
         Dispatcher.UIThread.Post(async () =>
         {
             try { await ShowAsync(new ExceptionDialogConfig { Exception = e.Exception }); }

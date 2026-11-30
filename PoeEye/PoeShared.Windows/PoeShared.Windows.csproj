@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="MicSwitch.Composition.Tests" />
     <ProjectReference Include="../PoeShared.Contracts/PoeShared.Contracts.csproj" />
   </ItemGroup>
 </Project>

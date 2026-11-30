@@ -69,10 +69,19 @@ public sealed class SessionDiagnostics : ISessionDiagnostics, IDisposable
     {
         crashes.Add(1);
         Record(exception.ToString());
-        TryLog(() => File.AppendAllText(Path.Combine(logDirectory, $"crash-{Environment.ProcessId}.log"),
-            $"{DateTimeOffset.Now:O} {exception}{Environment.NewLine}"));
+        WriteFatalLog(logDirectory, exception);
     }
 
+    /// <summary>Writes to the profile crash log before the session service is available.</summary>
+    public static void RecordTerminalFailure(string profileDirectory, Exception exception) =>
+        WriteFatalLog(Path.Combine(profileDirectory, "logs"), exception);
+
+    private static void WriteFatalLog(string directory, Exception exception) => TryLog(() =>
+    {
+        Directory.CreateDirectory(directory);
+        File.AppendAllText(Path.Combine(directory, $"crash-{Environment.ProcessId}.log"),
+            $"{DateTimeOffset.Now:O} {exception}{Environment.NewLine}");
+    });
     private void PruneLogs(string[] directories)
     {
         var expires = DateTime.UtcNow.AddDays(-14);
