@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
         <TargetFramework>net7-windows</TargetFramework>
@@ -12,6 +12,7 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <ProjectReference Include="..\PoeShared.Windowing.Contracts\PoeShared.Windowing.Contracts.csproj" />
         <ProjectReference Include="..\PoeShared.Blazor\PoeShared.Blazor.csproj" />
         <ProjectReference Include="..\PoeShared\PoeShared.csproj" />
     </ItemGroup>

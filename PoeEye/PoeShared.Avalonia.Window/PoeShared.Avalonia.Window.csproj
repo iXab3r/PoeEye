@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../PoeShared.Windowing.Contracts/PoeShared.Windowing.Contracts.csproj" />
+    <PackageReference Include="Avalonia.Win32" Version="12.1.6" />
+  </ItemGroup>
+</Project>

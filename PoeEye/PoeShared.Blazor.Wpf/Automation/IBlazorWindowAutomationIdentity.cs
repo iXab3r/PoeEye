@@ -2,19 +2,9 @@
 
 using System;
 
-namespace PoeShared.Blazor.Wpf.Automation;
+[assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(PoeShared.Blazor.Wpf.Automation.IBlazorWindowAutomationIdentity))]
 
-/// <summary>
-/// Defines a stable automation identity for an EyeAuras Blazor window.
-/// Implementations expose the window-level identifier that is used to derive stable browser view identifiers.
-/// </summary>
-public interface IBlazorWindowAutomationIdentity
-{
-    /// <summary>
-    /// Gets or sets the stable automation identifier assigned to the window.
-    /// </summary>
-    string AutomationId { get; set; }
-}
+namespace PoeShared.Blazor.Wpf.Automation;
 
 /// <summary>
 /// Provides helpers for working with optional <see cref="IBlazorWindowAutomationIdentity"/> support on Blazor windows.

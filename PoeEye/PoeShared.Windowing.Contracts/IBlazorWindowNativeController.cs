@@ -1,6 +1,4 @@
-﻿using System;
-using System.Reactive.Concurrency;
-using System.Windows;
+using System;
 using System.Windows.Threading;
 
 namespace PoeShared.Blazor.Wpf;
@@ -45,9 +43,4 @@ public interface IBlazorWindowNativeController
     /// </summary>
     /// <param name="windowPos">A <see cref="System.Drawing.Point"/> specifying the new top-left corner position of the window.</param>
     void SetWindowPos(System.Drawing.Point windowPos);
-}
-
-public interface IBlazorWindowMetroController
-{
-    Window GetWindow();
 }

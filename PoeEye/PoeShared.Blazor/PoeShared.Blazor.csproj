@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
     <PropertyGroup>
+        <PropertyBinderProject Condition="'$(PropertyBinderProject)' == ''">..\PropertyBinder\PropertyBinder.csproj</PropertyBinderProject>
         <TargetFramework>net7</TargetFramework>
         <AssemblyTitle>PoeShared.Blazor</AssemblyTitle>
         <Product>PoeShared.Blazor</Product>
@@ -13,7 +14,7 @@
     </PropertyGroup>
     <ItemGroup>
         <ProjectReference Include="..\PoeShared\PoeShared.csproj" />
-        <ProjectReference Include="..\PropertyBinder\PropertyBinder.csproj" />
+        <ProjectReference Include="$(PropertyBinderProject)" />
     </ItemGroup>
 
     <ItemGroup>

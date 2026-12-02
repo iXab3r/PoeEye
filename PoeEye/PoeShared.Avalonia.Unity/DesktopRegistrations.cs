@@ -22,6 +22,12 @@ public sealed class AvaloniaDesktopRegistrations(IClassicDesktopStyleApplication
     {
         DesktopRegistration.Register<IScheduler>(Container, _ => new SynchronizationContextScheduler(new AvaloniaSynchronizationContext(), true),
             WellKnownSchedulers.UI);
+        DesktopRegistration.Register<IScheduler>(Container, _ => new SynchronizationContextScheduler(
+            new AvaloniaSynchronizationContext(Dispatcher.UIThread, DispatcherPriority.Background), true), WellKnownSchedulers.UIIdle);
+        DesktopRegistration.Register<IScheduler>(Container, _ => ThreadPoolScheduler.Instance.DisableOptimizations(),
+            WellKnownSchedulers.Background);
+        DesktopRegistration.Register<TaskScheduler>(Container, _ => new AvaloniaSynchronizationContext(
+            Dispatcher.UIThread, DispatcherPriority.Normal).ToTaskScheduler(), WellKnownSchedulers.UI);
         DesktopRegistration.Register<IApplicationAccessor>(Container, _ => new AvaloniaApplicationAccessor(lifetime));
         DesktopRegistration.Register<IOverlayWindowController>(Container,
             c => new OverlayWindowController(() => c.Resolve<IApplicationAccessor>().MainWindow), WellKnownWindows.AllWindows);

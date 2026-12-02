@@ -12,7 +12,7 @@ namespace PoeShared.Blazor.Wpf;
 /// The inner WPF window is created lazily on first Show/ShowDialog.
 /// </para>
 /// <para>
-/// <see cref="IBlazorWindow"/> is a specialization of this contract which hosts Blazor content instead of caller-supplied WPF content.
+/// <c>IBlazorWindow</c> is a specialization of this contract which hosts Blazor content instead of caller-supplied WPF content.
 /// </para>
 /// </summary>
 public interface INativeWindow : IBlazorWindowController, IDisposableReactiveObject, IBlazorWindowNativeController

@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
+        <PropertyBinderProject Condition="'$(PropertyBinderProject)' == ''">..\PropertyBinder\PropertyBinder.csproj</PropertyBinderProject>
         <TargetFrameworks>netstandard2.1;net6</TargetFrameworks>
         <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
         <LangVersion>latest</LangVersion>
@@ -51,7 +52,7 @@
         <PackageReference Include="Unity.Container" Version="5.11.7" />
     </ItemGroup>
     <ItemGroup>
-      <ProjectReference Include="..\PropertyBinder\PropertyBinder.csproj" />
+      <ProjectReference Include="$(PropertyBinderProject)" />
     </ItemGroup>
     <ItemGroup>
       <Compile Update="Scaffolding\ConcurrentNpcEventInvoker.cs">
