@@ -1,3 +1,4 @@
+using INativeWindow = PoeShared.Windowing.INativeWindow;
 using System;
 using System.Reactive.Disposables;
 using System.Reactive.Linq;
@@ -53,11 +54,6 @@ internal partial class BlazorWindow
 
         public IUnityContainer ChildContainer { get; private set; }
 
-        public override void UpdateHostedContent(Func<INativeWindow, UIElement> contentFactory)
-        {
-            throw new NotSupportedException($"{nameof(BlazorWindow)} hosts Blazor content - assign {nameof(ViewType)} instead of {nameof(ContentFactory)}");
-        }
-
         private protected override object GetTitleBarContent()
         {
             return TitleBarContentControl;
@@ -74,6 +70,8 @@ internal partial class BlazorWindow
                     //otherwise, when _current_ window gets disposed, the entire container will be disposed
                     //maybe move registrations to another nested container to avoid this?
                     var childContainer = parentContainer.CreateChildContainer().AddTo(owner.Anchors);
+                    childContainer.RegisterInstance<INativeWindow>(owner, new Unity.Lifetime.ExternallyControlledLifetimeManager());
+                    childContainer.RegisterInstance<PoeShared.Windowing.IWindowController>(owner, new Unity.Lifetime.ExternallyControlledLifetimeManager());
                     childContainer.RegisterSingleton<IBlazorWindowController>(_ => owner);
                     childContainer.RegisterSingleton<IBlazorWindowAccessor>(_ => new BlazorWindowAccessor(owner));
                     ChildContainer = childContainer;

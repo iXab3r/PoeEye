@@ -23,6 +23,7 @@ partial class NativeWindow
         var handle = window.WindowHandle;
         var source = HwndSource.FromHwnd(handle);
         Volatile.Write(ref registryHandle, handle);
+        window.Anchors.Add(PoeShared.Windowing.WindowOwnership.Register(this, new("HWND", handle)));
         source.AddHook(OwnershipHook);
         window.Anchors.Add(ownerObservation);
         window.Anchors.Add(Disposable.Create(() =>

@@ -69,11 +69,11 @@ internal sealed class BlazorWindowTitleBarGestureHandler : IAsyncDisposable
             return;
         }
 
-        if (window.WindowState == WindowState.Normal)
+        if (window.WindowState == PoeShared.Windowing.WindowState.Normal)
         {
             window.Maximize();
         }
-        else if (window.WindowState == WindowState.Maximized)
+        else if (window.WindowState == PoeShared.Windowing.WindowState.Maximized)
         {
             window.Restore();
         }
@@ -123,6 +123,6 @@ internal sealed class BlazorWindowTitleBarGestureHandler : IAsyncDisposable
     private bool CanToggleWindowState()
     {
         return window.ShowMaxButton
-               && window.ResizeMode is ResizeMode.CanResize or ResizeMode.CanResizeWithGrip;
+               && window.ResizeMode is PoeShared.Windowing.WindowResizeMode.CanResize or PoeShared.Windowing.WindowResizeMode.CanResizeWithGrip;
     }
 }

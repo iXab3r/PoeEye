@@ -13,7 +13,7 @@
 <div id="@(IBlazorWindow.WindowBody)"
      class="overflow-auto h-100"
      @attributes="GetBodyAutomationAttributes()"
-     style="@BlazorWindowCssUtils.BuildSystemCornerRadiusStyle(DataContext, DataContext.TitleBarDisplayMode.ResolveForWpf())">
+     style="@BlazorWindowCssUtils.BuildSystemCornerRadiusStyle(DataContext, ((TitleBarDisplayMode)DataContext.TitleBarDisplayMode).ResolveForWpf())">
     @if (DataContext.Anchors.IsDisposed)
     {
         <div class="d-grid-center">
@@ -77,12 +77,12 @@
                     return;
                 }
 
-                if (x.Key == Key.F8)
+                if (x.Key == PoeShared.Windowing.WindowKey.F8)
                 {
                     DataContext.IsDebugMode = !DataContext.IsDebugMode;
                     x.Handled = true;
                 }
-                else if (x.Key == Key.F12)
+                else if (x.Key == PoeShared.Windowing.WindowKey.F12)
                 {
                     await BlazorHostController.OpenDevTools();
                     x.Handled = true;

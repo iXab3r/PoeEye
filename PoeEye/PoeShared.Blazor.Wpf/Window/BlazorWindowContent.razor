@@ -1,4 +1,4 @@
-﻿@namespace PoeShared.Blazor.Wpf
+@namespace PoeShared.Blazor.Wpf
 @using System.Collections.Generic
 @using System.Reactive.Disposables
 @using System.Windows
@@ -18,7 +18,7 @@
      id="@(IBlazorWindow.WindowId)"
      style="@(new CssBuilder().AddValue("grid-template-rows: auto 1fr;").AddValue($"anchor-name: {IBlazorWindow.WindowAnchorName};").Build())">
     <ReactiveSection Trackers="@(new ReactiveTrackerList().With(DataContext.WhenAnyValue(x => x.TitleBarDisplayMode)))">
-        @if (DataContext.TitleBarDisplayMode.ResolveForWpf() == TitleBarDisplayMode.Custom)
+        @if (((TitleBarDisplayMode)DataContext.TitleBarDisplayMode).ResolveForWpf() == TitleBarDisplayMode.Custom)
         {
             <div style="@(new CssBuilder().AddValue($"anchor-name: {IBlazorWindow.TitleBarAnchorName};").Build())">
                 <BlazorWindowContentTitleBar DataContext="@DataContext"/>
@@ -33,7 +33,7 @@
     <BlazorWindowContentBody DataContext="@DataContext"/>
 
     <ReactiveSection Trackers="@(new ReactiveTrackerList().With(DataContext.WhenAnyValue(x => x.BorderThickness)))">
-        @if (DataContext.TitleBarDisplayMode.ResolveForWpf() != TitleBarDisplayMode.System)
+        @if (((TitleBarDisplayMode)DataContext.TitleBarDisplayMode).ResolveForWpf() != TitleBarDisplayMode.System)
         {
             var borderZIndex = 65535;
             var minThickness = 4;
@@ -155,7 +155,7 @@
 
             <ReactiveSection Trackers="@(new ReactiveTrackerList().With(DataContext.WhenAnyValue(x => x.ResizeMode)))">
 
-                @if (DataContext.ResizeMode is ResizeMode.CanResize or ResizeMode.CanResizeWithGrip)
+                @if (DataContext.ResizeMode is PoeShared.Windowing.WindowResizeMode.CanResize or PoeShared.Windowing.WindowResizeMode.CanResizeWithGrip)
                 {
                     <!-- Edge Resizers -->
                     <div class="position-absolute" style="@topBorderResizeStyle"
@@ -265,7 +265,7 @@
 
     private void StartResize(WindowResizeDirection direction)
     {
-        dragAnchor.Disposable = BlazorWindowAccessor.Window.EnableResize(direction);
+        dragAnchor.Disposable = BlazorWindowAccessor.Window.EnableResize((PoeShared.Windowing.WindowResizeDirection)direction);
     }
 
 }

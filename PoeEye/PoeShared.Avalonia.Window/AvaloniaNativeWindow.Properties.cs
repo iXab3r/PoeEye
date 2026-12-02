@@ -3,10 +3,7 @@ using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
-using PoeShared.Blazor.Wpf;
 using ViewWindow = Avalonia.Controls.Window;
-using Wpf = System.Windows;
-using WpfColor = System.Windows.Media.Color;
 
 namespace PoeShared.Windowing;
 
@@ -65,9 +62,6 @@ public sealed partial class AvaloniaNativeWindow
         });
     }
 
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern nint SetWinEventHook(uint first, uint last, nint module, WinEventHandler callback, uint process, uint thread, uint flags);
-    [DllImport("user32.dll")] private static extern bool UnhookWinEvent(nint hook);
 
     private void ApplyTopmost()
     {
@@ -131,16 +125,33 @@ public sealed partial class AvaloniaNativeWindow
         set => Write(value, () => view.Opacity = value);
     }
 
+    private bool requestedMinButton = true, requestedMaxButton = true, applyingCaptionButtons;
+    private WindowResizeMode appliedResizeMode = WindowResizeMode.CanResizeWithGrip;
+
+    private void ApplyCaptionButtons()
+    {
+        applyingCaptionButtons = true;
+        try
+        {
+            view.CanResize = appliedResizeMode is WindowResizeMode.CanResize or WindowResizeMode.CanResizeWithGrip;
+            view.CanMinimize = requestedMinButton && appliedResizeMode != WindowResizeMode.NoResize;
+            view.CanMaximize = requestedMaxButton && appliedResizeMode is WindowResizeMode.CanResize or WindowResizeMode.CanResizeWithGrip;
+            ReapplySizeLimits(null, EventArgs.Empty);
+            RefreshCaption();
+        }
+        finally { applyingCaptionButtons = false; }
+    }
+
     public bool ShowMinButton
     {
         get => Read<bool>(true);
-        set => Write(value, () => { view.CanMinimize = value; RefreshCaption(); });
+        set => Write(value, () => { requestedMinButton = value; ApplyCaptionButtons(); });
     }
 
     public bool ShowMaxButton
     {
         get => Read<bool>(true);
-        set => Write(value, () => { view.CanMaximize = value; RefreshCaption(); });
+        set => Write(value, () => { requestedMaxButton = value; ApplyCaptionButtons(); });
     }
 
     public bool ShowCloseButton
@@ -171,13 +182,13 @@ public sealed partial class AvaloniaNativeWindow
     {
         get => Read<bool>(false);
         set => Write(value, () => view.TransparencyLevelHint = value ? [WindowTransparencyLevel.Transparent] : [WindowTransparencyLevel.None],
-            allowed: () => !handleCreated && (!value || TitleBarDisplayMode.ResolveForWpf() != TitleBarDisplayMode.System));
+            allowed: () => !handleCreated && (!value || TitleBarDisplayMode.ResolveForAvalonia() != TitleBarDisplayMode.System));
     }
 
-    public Wpf.ResizeMode ResizeMode
+    public WindowResizeMode ResizeMode
     {
-        get => Read<Wpf.ResizeMode>(Wpf.ResizeMode.CanResize);
-        set => Write(value, () => { view.CanResize = value is Wpf.ResizeMode.CanResize or Wpf.ResizeMode.CanResizeWithGrip; RefreshCaption(); });
+        get => Read<WindowResizeMode>(WindowResizeMode.CanResize);
+        set => Write(value, () => { appliedResizeMode = value; ApplyCaptionButtons(); });
     }
 
     public TitleBarDisplayMode TitleBarDisplayMode
@@ -190,12 +201,12 @@ public sealed partial class AvaloniaNativeWindow
             Write(value, () =>
             {
                 appliedChrome = value;
-                view.TransparencyLevelHint = value.ResolveForWpf() != TitleBarDisplayMode.System && AllowsTransparency
+                view.TransparencyLevelHint = value.ResolveForAvalonia() != TitleBarDisplayMode.System && AllowsTransparency
                     ? [WindowTransparencyLevel.Transparent] : [WindowTransparencyLevel.None];
                 ApplyCaption();
             }, allowed: () =>
             {
-                if (value.ResolveForWpf() != TitleBarDisplayMode.System || !AllowsTransparency) return true;
+                if (value.ResolveForAvalonia() != TitleBarDisplayMode.System || !AllowsTransparency) return true;
                 if (handleCreated) return false;
                 values[nameof(AllowsTransparency)] = false;
                 cleared = true;
@@ -205,74 +216,103 @@ public sealed partial class AvaloniaNativeWindow
         }
     }
 
-    public Wpf.WindowState WindowState
+    public WindowState WindowState
     {
-        get => Read<Wpf.WindowState>(Wpf.WindowState.Normal);
+        get => Read<WindowState>(WindowState.Normal);
         set => Write(value, () => view.WindowState = (Avalonia.Controls.WindowState)(int)value);
     }
 
-    public Wpf.WindowStartupLocation WindowStartupLocation
+    public WindowStartupLocation WindowStartupLocation
     {
-        get => Read<Wpf.WindowStartupLocation>(Wpf.WindowStartupLocation.Manual);
+        get => Read<WindowStartupLocation>(WindowStartupLocation.Manual);
         set => Write(value, () => view.WindowStartupLocation = (Avalonia.Controls.WindowStartupLocation)(int)value);
     }
 
-    public Wpf.Thickness Padding
+    public WindowInsets Padding
     {
-        get => Read<Wpf.Thickness>(default);
+        get => Read<WindowInsets>(default);
         set => Write(value, () => view.Padding = Convert(value));
     }
 
-    public Wpf.Thickness BorderThickness
+    public WindowInsets BorderThickness
     {
-        get => Read<Wpf.Thickness>(default);
+        get => Read<WindowInsets>(default);
         set => Write(value, () => view.BorderThickness = Convert(value));
     }
 
-    public WpfColor BackgroundColor
+    public Argb32 BackgroundColor
     {
-        get => Read<WpfColor>(default);
+        get => Read<Argb32>(default);
         set => Write(value, () => view.Background = Brush(value));
     }
 
-    public WpfColor BorderColor
+    public Argb32 BorderColor
     {
-        get => Read<WpfColor>(default);
+        get => Read<Argb32>(default);
         set => Write(value, () => view.BorderBrush = Brush(value));
+    }
+
+    // Dispatcher-owned limits are kept independently of later pending writes in the public mirror.
+    private int appliedMinWidth, appliedMinHeight, appliedMaxWidth, appliedMaxHeight;
+    private bool applyingSizeLimits;
+
+    private (int Width, int Height) FrameExtent()
+    {
+        // A hidden Win32 surface can retain its original non-client metrics until Show.
+        if (!view.IsVisible && view.WindowDecorations == WindowDecorations.None) return default;
+        if (view.TryGetPlatformHandle() is { HandleDescriptor: "HWND", Handle: var hwnd } &&
+            GetWindowRect(hwnd, out var outer) && GetClientRect(hwnd, out var client))
+            return (Math.Max(0, outer.Right - outer.Left - client.Right), Math.Max(0, outer.Bottom - outer.Top - client.Bottom));
+        return default;
+    }
+
+    private void ReapplySizeLimits(object? sender, EventArgs e)
+    {
+        var frame = FrameExtent();
+        double ClientLimit(int outer, int border) => Math.Max(0, outer - border) / view.RenderScaling;
+        applyingSizeLimits = true;
+        try
+        {
+            view.MinWidth = ClientLimit(appliedMinWidth, frame.Width);
+            view.MinHeight = ClientLimit(appliedMinHeight, frame.Height);
+            view.MaxWidth = appliedMaxWidth <= 0 ? double.PositiveInfinity : ClientLimit(appliedMaxWidth, frame.Width);
+            view.MaxHeight = appliedMaxHeight <= 0 ? double.PositiveInfinity : ClientLimit(appliedMaxHeight, frame.Height);
+        }
+        finally { applyingSizeLimits = false; }
     }
 
     public int MinWidth
     {
         get => Read<int>(0);
-        set => Write(value, () => view.MinWidth = value / view.RenderScaling);
+        set => Write(value, () => { appliedMinWidth = value; ReapplySizeLimits(null, EventArgs.Empty); });
     }
 
     public int MinHeight
     {
         get => Read<int>(0);
-        set => Write(value, () => view.MinHeight = value / view.RenderScaling);
+        set => Write(value, () => { appliedMinHeight = value; ReapplySizeLimits(null, EventArgs.Empty); });
     }
 
     public int MaxWidth
     {
         get => Read<int>(0);
-        set => Write(value, () => view.MaxWidth = value <= 0 ? double.PositiveInfinity : value / view.RenderScaling);
+        set => Write(value, () => { appliedMaxWidth = value; ReapplySizeLimits(null, EventArgs.Empty); });
     }
 
     public int MaxHeight
     {
         get => Read<int>(0);
-        set => Write(value, () => view.MaxHeight = value <= 0 ? double.PositiveInfinity : value / view.RenderScaling);
+        set => Write(value, () => { appliedMaxHeight = value; ReapplySizeLimits(null, EventArgs.Empty); });
     }
 
-    private static Thickness Convert(Wpf.Thickness t) => new(t.Left, t.Top, t.Right, t.Bottom);
-    private static SolidColorBrush Brush(WpfColor c) => new(Avalonia.Media.Color.FromArgb(c.A, c.R, c.G, c.B));
+    private static Thickness Convert(WindowInsets t) => new(t.Left, t.Top, t.Right, t.Bottom);
+    private static SolidColorBrush Brush(Argb32 c) => new(Avalonia.Media.Color.FromArgb(c.A, c.R, c.G, c.B));
 
     private void SetVisible(bool visible)
     {
-        if (!visible) { view.Hide(); modalVisibility?.TrySetResult(); return; }
+        if (!visible) { Volatile.Write(ref pointerPress, null); view.Hide(); modalVisibility?.TrySetResult(); return; }
         if (view.IsVisible) return;
-        if (Owner() is { } owner) view.Show(owner);
+        if (ResolveOwner() is { } owner) view.Show(owner);
         else view.Show();
         ApplyStyles();
         ApplyOwner();
@@ -287,16 +327,16 @@ public sealed partial class AvaloniaNativeWindow
     private void ApplyOwner()
     {
         if (view.TryGetPlatformHandle() is not { HandleDescriptor: "HWND", Handle: var h } || h == 0) return;
-        var owner = appliedOwner;
-        if (owner == 0 && appliedAutoOwner)
+        var owner = EffectiveOwnerHandle;
+        if (managedOwner is AvaloniaNativeWindow || (owner == 0 && appliedAutoOwner))
         {
             if (!view.IsVisible) return;
-            owner = Owner()?.TryGetPlatformHandle()?.Handle ?? 0;
+            owner = ResolveOwner()?.TryGetPlatformHandle()?.Handle ?? 0;
         }
         for (var parent = owner; parent != 0; parent = GetWindow(parent, 4))
             if (parent == h) throw new InvalidOperationException("Window ownership must be acyclic.");
         SetWindowLongPtrW(h, -8, owner);
-        ObserveOwner(owner == 0 ? null : Owner(), owner);
+        ObserveOwner(owner == 0 ? null : ResolveOwner(), owner);
     }
 
     private void ApplyStyles()
@@ -312,15 +352,12 @@ public sealed partial class AvaloniaNativeWindow
         if (menu != 0) EnableMenuItem(menu, 0xF060, appliedCloseButton ? 0u : 1u);
     }
 
-    [DllImport("user32.dll")] private static extern nint GetWindowLongPtrW(nint h, int index);
-    [DllImport("user32.dll")] private static extern nint SetWindowLongPtrW(nint h, int index, nint value);
-    [DllImport("user32.dll")] private static extern nint GetWindow(nint hwnd, uint command);
-    [DllImport("user32.dll")] private static extern nint GetSystemMenu(nint h, bool revert);
-    [DllImport("user32.dll")] private static extern int EnableMenuItem(nint menu, uint item, uint enable);
 
     private int Pixels(double size) => double.IsFinite(size) ? (int)Math.Round(size * view.RenderScaling) : 0;
     private void Snapshot()
     {
+        appliedResizeMode = view.CanResize ? WindowResizeMode.CanResize : view.CanMinimize ? WindowResizeMode.CanMinimize : WindowResizeMode.NoResize;
+        Remember(nameof(ResizeMode), appliedResizeMode);
         ReadViewProperty(null);
         RememberGeometry();
     }
@@ -338,9 +375,13 @@ public sealed partial class AvaloniaNativeWindow
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeRect { public int Left, Top, Right, Bottom; }
-    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint handle, out NativeRect rect);
 
-    private void ViewChanged(object? sender, AvaloniaPropertyChangedEventArgs e) => ReadViewProperty(e.Property);
+    private void ViewChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        ReadViewProperty(e.Property);
+        if (e.Property == Window.WindowStateProperty && view.WindowState == Avalonia.Controls.WindowState.Normal)
+            ReapplySizeLimits(null, EventArgs.Empty);
+    }
 
     private void ReadViewProperty(AvaloniaProperty? property)
     {
@@ -352,15 +393,31 @@ public sealed partial class AvaloniaNativeWindow
         if (Changed(Window.IsVisibleProperty)) Remember(nameof(IsVisible), view.IsVisible);
         if (Changed(Window.ShowInTaskbarProperty)) Remember(nameof(ShowInTaskbar), view.ShowInTaskbar);
         if (Changed(Window.OpacityProperty)) Remember(nameof(Opacity), view.Opacity);
-        if (Changed(Window.WindowStateProperty)) Remember(nameof(WindowState), (Wpf.WindowState)(int)view.WindowState);
+        if (Changed(Window.WindowStateProperty)) Remember(nameof(WindowState), (WindowState)(int)view.WindowState);
         if (Changed(Window.WindowStartupLocationProperty))
-            Remember(nameof(WindowStartupLocation), (Wpf.WindowStartupLocation)(int)view.WindowStartupLocation);
-        if (Changed(Window.MinWidthProperty)) Remember(nameof(MinWidth), Pixels(view.MinWidth));
-        if (Changed(Window.MinHeightProperty)) Remember(nameof(MinHeight), Pixels(view.MinHeight));
-        if (Changed(Window.MaxWidthProperty)) Remember(nameof(MaxWidth), double.IsInfinity(view.MaxWidth) ? 0 : Pixels(view.MaxWidth));
-        if (Changed(Window.MaxHeightProperty)) Remember(nameof(MaxHeight), double.IsInfinity(view.MaxHeight) ? 0 : Pixels(view.MaxHeight));
-        if (Changed(Window.CanMinimizeProperty)) Remember(nameof(ShowMinButton), view.CanMinimize);
-        if (Changed(Window.CanMaximizeProperty)) Remember(nameof(ShowMaxButton), view.CanMaximize);
+            Remember(nameof(WindowStartupLocation), (WindowStartupLocation)(int)view.WindowStartupLocation);
+        if (!applyingSizeLimits && Changed(Window.MinWidthProperty))
+        {
+            appliedMinWidth = view.MinWidth > 0 && double.IsFinite(view.MinWidth) ? Pixels(view.MinWidth) + FrameExtent().Width : 0;
+            Remember(nameof(MinWidth), appliedMinWidth);
+        }
+        if (!applyingSizeLimits && Changed(Window.MinHeightProperty))
+        {
+            appliedMinHeight = view.MinHeight > 0 && double.IsFinite(view.MinHeight) ? Pixels(view.MinHeight) + FrameExtent().Height : 0;
+            Remember(nameof(MinHeight), appliedMinHeight);
+        }
+        if (!applyingSizeLimits && Changed(Window.MaxWidthProperty))
+        {
+            appliedMaxWidth = view.MaxWidth > 0 && double.IsFinite(view.MaxWidth) ? Pixels(view.MaxWidth) + FrameExtent().Width : 0;
+            Remember(nameof(MaxWidth), appliedMaxWidth);
+        }
+        if (!applyingSizeLimits && Changed(Window.MaxHeightProperty))
+        {
+            appliedMaxHeight = view.MaxHeight > 0 && double.IsFinite(view.MaxHeight) ? Pixels(view.MaxHeight) + FrameExtent().Height : 0;
+            Remember(nameof(MaxHeight), appliedMaxHeight);
+        }
+        if (!applyingCaptionButtons && Changed(Window.CanMinimizeProperty)) Remember(nameof(ShowMinButton), requestedMinButton = view.CanMinimize);
+        if (!applyingCaptionButtons && Changed(Window.CanMaximizeProperty)) Remember(nameof(ShowMaxButton), requestedMaxButton = view.CanMaximize);
         if (Changed(Window.ShowActivatedProperty) && !appliedNoActivate && !appliedSuppression) Remember(nameof(ShowActivated), view.ShowActivated);
         if (Changed(Window.WidthProperty) || Changed(Window.HeightProperty)) RememberGeometry();
     }
@@ -385,21 +442,14 @@ public sealed partial class AvaloniaNativeWindow
             && GetWindowRect(platform.Handle, out bounds);
     }
 
-    [DllImport("user32.dll")] private static extern bool GetClientRect(nint hwnd, out NativeRect bounds);
 
     private void ApplyGeometry(int? x, int? y, int? width, int? height)
     {
         if (x.HasValue || y.HasValue) view.Position = new(x ?? view.Position.X, y ?? view.Position.Y);
         if (width == null && height == null) return;
-        var frameWidth = 0;
-        var frameHeight = 0;
-        if (TryReadOuterRect(out var outer) && GetClientRect(Handle(), out var client))
-        {
-            frameWidth = outer.Right - outer.Left - client.Right;
-            frameHeight = outer.Bottom - outer.Top - client.Bottom;
-        }
-        if (width.HasValue) view.Width = Math.Max(0, width.Value - frameWidth) / view.RenderScaling;
-        if (height.HasValue) view.Height = Math.Max(0, height.Value - frameHeight) / view.RenderScaling;
+        var frame = FrameExtent();
+        if (width.HasValue) view.Width = Math.Max(0, width.Value - frame.Width) / view.RenderScaling;
+        if (height.HasValue) view.Height = Math.Max(0, height.Value - frame.Height) / view.RenderScaling;
     }
 
     private void RememberGeometry()
@@ -423,10 +473,10 @@ public sealed partial class AvaloniaNativeWindow
     public int Width { get => Read<int>(); set => Geometry(null, null, value, null, constrain: true); }
     public int Height { get => Read<int>(); set => Geometry(null, null, null, value, constrain: true); }
 
-    public Rectangle GetWindowRect() { lock (gate) return new(Left, Top, Width, Height); }
-    public void SetWindowSize(System.Drawing.Size size) => Geometry(null, null, size.Width, size.Height);
-    public void SetWindowPos(System.Drawing.Point pos) => Geometry(pos.X, pos.Y, null, null);
-    public void SetWindowRect(Rectangle rect) => Geometry(rect.X, rect.Y, rect.Width, rect.Height);
+    public WindowRect GetWindowRect() { lock (gate) return new(Left, Top, Width, Height); }
+    public void SetWindowSize(WindowSize size) => Geometry(null, null, size.Width, size.Height);
+    public void SetWindowPos(WindowPoint pos) => Geometry(pos.X, pos.Y, null, null);
+    public void SetWindowRect(WindowRect rect) => Geometry(rect.X, rect.Y, rect.Width, rect.Height);
 
     public double? TargetAspectRatio
     {

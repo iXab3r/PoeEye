@@ -1,7 +1,7 @@
-﻿using System;
+using INativeWindow = PoeShared.Windowing.INativeWindow;
+using System;
 using System.Collections.Immutable;
 using System.ComponentModel;
-using System.Windows;
 using Microsoft.Extensions.FileProviders;
 using PoeShared.Logging;
 using PoeShared.Scaffolding;
@@ -12,10 +12,12 @@ namespace PoeShared.Blazor.Wpf;
 /// <summary>
 /// Defines the contract for a Blazor window with configurable UI properties, event-driven lifecycle, and window state operations.
 /// Specialization of <see cref="INativeWindow"/> which hosts Blazor content (body + title bar views) instead of
-/// caller-supplied WPF content - <see cref="INativeWindow.ContentFactory"/> is not supported by Blazor windows.
+/// caller-supplied native controls.
 /// </summary>
 public interface IBlazorWindow : INativeWindow
 {
+    IFluentLog Log { get; }
+
     public const string TitleBarAnchorName = $"--blazor-window-titlebar";
     public const string WindowAnchorName = $"--blazor-window";
     public const string WindowId = $"blazor-window";
@@ -32,13 +34,7 @@ public interface IBlazorWindow : INativeWindow
     /// Gets or sets type of View which will be displayed inside title bar
     /// </summary>
     Type ViewTypeForTitleBar { get; set; }
-    
-    /// <summary>
-    /// Gets or sets the data context which will be assigned to View.
-    /// This property is a legacy one, will be removed in future versions and is replaced with DataContext
-    /// </summary>
-    object DataContext { get; set; }
-    
+
     /// <summary>
     /// Gets or sets the data context which will be assigned to View.
     /// </summary>

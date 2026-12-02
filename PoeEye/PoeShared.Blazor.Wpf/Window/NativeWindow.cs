@@ -1,3 +1,4 @@
+using INativeWindow = PoeShared.Windowing.INativeWindow;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -32,12 +33,12 @@ namespace PoeShared.Blazor.Wpf;
 /// <summary>
 /// Blazor-agnostic core of the thread-safe windowing model: dedicated dispatcher, single command channel
 /// for all changes, timestamped property mirror (last-wins), lazily-created inner WPF window.
-/// Hosts arbitrary WPF content supplied via <see cref="ContentFactory"/>.
+/// Hosts a data model rendered through WPF data templates.
 /// <see cref="BlazorWindow"/> specializes this class with Blazor/WebView2 content.
 /// Things to note:
 /// - if Application is Shutting down, windows WILL NOT be created, this is in Window code. Need to track it.
 /// </summary>
-internal partial class NativeWindow : DisposableReactiveObjectWithLogger, INativeWindow, IWindowAspectRatioController, IBlazorWindowMetroController, IBlazorWindowAutomationIdentity
+internal partial class NativeWindow : DisposableReactiveObjectWithLogger, INativeWindow, IBlazorWindowController, IBlazorWindowNativeController, IWindowAspectRatioController, IBlazorWindowMetroController, IBlazorWindowAutomationIdentity
 {
     private static readonly Color DefaultBackgroundColor = Color.FromArgb(0xFF, 0x42, 0x42, 0x42);
 
@@ -62,7 +63,10 @@ internal partial class NativeWindow : DisposableReactiveObjectWithLogger, INativ
     private readonly PropertyValueHolder<bool> windowVisible;
     private readonly PropertyValueHolder<bool> showInTaskbar;
     private readonly PropertyValueHolder<bool> showActivated;
-    private readonly PropertyValueHolder<WindowState> windowState;
+    private readonly object windowStateGate = new();
+    private (PoeShared.Windowing.WindowState Value, TrackedPropertyUpdateSource Origin) windowState;
+    private bool stateCommandsEnabled;
+    private int queuedStateCommands;
     private readonly PropertyValueHolder<bool> noActivate;
 
     private readonly BlockingCollection<IWindowEvent> eventQueue;
@@ -90,6 +94,9 @@ internal partial class NativeWindow : DisposableReactiveObjectWithLogger, INativ
         Log.Debug("New window is being created");
         isClosedTcs = new TaskCompletionSource();
         this.uiDispatcher = dispatcher ?? BlazorDispatcherProvider.Instance.GetOrAdd("BlazorWindow").Dispatcher;
+        Modality = new PoeShared.Windowing.WindowModality(this,
+            () => !RegistryClosed && User32.IsWindow(RegistryHandle) && !UnsafeNative.EnableWindow(RegistryHandle, false),
+            () => { if (!RegistryClosed && User32.IsWindow(RegistryHandle)) UnsafeNative.EnableWindow(RegistryHandle, true); });
         windowSupplier = new Lazy<WindowView>(() => CreateWindow());
         eventQueue = new BlockingCollection<IWindowEvent>();
         dragAnchor = new SerialDisposable().AddTo(Anchors);
@@ -101,6 +108,8 @@ internal partial class NativeWindow : DisposableReactiveObjectWithLogger, INativ
             try
             {
                 MarkWindowAsClosingOrClosed("window disposal");
+                DataContext = null;
+                System.Threading.Volatile.Write(ref owner, null);
 
                 if (!windowSupplier.IsValueCreated)
                 {
@@ -136,7 +145,6 @@ internal partial class NativeWindow : DisposableReactiveObjectWithLogger, INativ
         showInTaskbar = new PropertyValueHolder<bool>(this, nameof(ShowInTaskbar)).AddTo(Anchors);
         showActivated = new PropertyValueHolder<bool>(this, nameof(ShowActivated)).AddTo(Anchors);
         noActivate = new PropertyValueHolder<bool>(this, nameof(NoActivate)).AddTo(Anchors);
-        windowState = new PropertyValueHolder<WindowState>(this, nameof(WindowState)).AddTo(Anchors);
 
         ShowActivated = false;
         ShowInTaskbar = true;
@@ -273,22 +281,8 @@ internal partial class NativeWindow : DisposableReactiveObjectWithLogger, INativ
         }).AddTo(Anchors);
     }
 
-    /// <summary>
-    /// Gets or sets the factory which produces the WPF content hosted inside the window.
-    /// <para>
-    /// Threading contract: the factory is ALWAYS invoked on the window's own UI (dispatcher) thread,
-    /// never on the caller thread. It is invoked lazily - the first time when the inner WPF window is
-    /// created (on first Show/ShowDialog), and again every time the property is re-assigned afterwards.
-    /// Re-assignment after the window is shown is supported: the new factory is re-invoked on the UI
-    /// thread and the produced element replaces the previous content (updates are serialized through
-    /// the window command queue, last-wins). Setting the property to null clears the hosted content.
-    /// </para>
-    /// <para>
-    /// The produced element must be created INSIDE the factory - WPF elements have thread affinity and
-    /// cannot be created upfront on the caller thread.
-    /// </para>
-    /// </summary>
-    public virtual Func<INativeWindow, UIElement> ContentFactory { get; set; }
+    /// <summary>Model presented by the selected view on its dispatcher.</summary>
+    public object DataContext { get; set; }
 
     public string AutomationId { get; set; }
 
@@ -397,10 +391,10 @@ internal partial class NativeWindow : DisposableReactiveObjectWithLogger, INativ
         set => showActivated.SetValue(value, TrackedPropertyUpdateSource.External);
     }
 
-    public WindowState WindowState
+    public PoeShared.Windowing.WindowState WindowState
     {
-        get => windowState.State.Value;
-        set => windowState.SetValue(value, TrackedPropertyUpdateSource.External);
+        get { lock (windowStateGate) return windowState.Value; }
+        set => RequestWindowState(value, TrackedPropertyUpdateSource.External);
     }
 
     public bool NoActivate
@@ -599,19 +593,49 @@ internal partial class NativeWindow : DisposableReactiveObjectWithLogger, INativ
     public void Minimize()
     {
         Log.Debug("Enqueueing Minimize command");
-        EnqueueUpdate(new MinimizeCommand());
+        RequestWindowState(PoeShared.Windowing.WindowState.Minimized);
     }
 
     public void Maximize()
     {
         Log.Debug("Enqueueing Maximize command");
-        EnqueueUpdate(new MaximizeCommand());
+        RequestWindowState(PoeShared.Windowing.WindowState.Maximized);
     }
 
     public void Restore()
     {
         Log.Debug("Enqueueing Restore command");
-        EnqueueUpdate(new RestoreCommand());
+        RequestWindowState(PoeShared.Windowing.WindowState.Normal);
+    }
+
+    private void RequestWindowState(PoeShared.Windowing.WindowState state, TrackedPropertyUpdateSource origin = TrackedPropertyUpdateSource.Internal)
+    {
+        bool dispatch, notify;
+        lock (windowStateGate)
+        {
+            if (Anchors.IsDisposed) return;
+            notify = windowState != (state, origin) && origin == TrackedPropertyUpdateSource.Internal;
+            windowState = (state, origin);
+            // Scalar configuration stays cold. Explicit commands can materialize a view.
+            dispatch = stateCommandsEnabled || origin == TrackedPropertyUpdateSource.Internal;
+            if (dispatch)
+            {
+                queuedStateCommands++;
+                eventQueue.Add(new SetWindowState(state));
+            }
+        }
+        try { if (notify) RaisePropertyChanged(nameof(WindowState)); }
+        finally { if (dispatch) EnqueueUpdate().AndForget(); }
+    }
+
+    private void ObserveWindowState(PoeShared.Windowing.WindowState state)
+    {
+        lock (windowStateGate)
+        {
+            if (queuedStateCommands != 0 || windowState == (state, TrackedPropertyUpdateSource.Internal)) return;
+            windowState = (state, TrackedPropertyUpdateSource.Internal);
+        }
+        RaisePropertyChanged(nameof(WindowState));
     }
 
     public void Hide()
@@ -778,12 +802,14 @@ internal partial class NativeWindow : DisposableReactiveObjectWithLogger, INativ
     private protected void EnqueueUpdate(IWindowEvent windowEvent)
     {
         eventQueue.Add(windowEvent);
-        EnqueueUpdate().AndForget();
+        EnqueueUpdate(allowNestedDispatch: windowEvent is ShowDialogCommand or WaitForIdleCommand or InvokeCommand).AndForget();
     }
 
-    private async Task EnqueueUpdate()
+    private async Task EnqueueUpdate(bool allowNestedDispatch = false)
     {
-        if (uiDispatcher.CheckAccess())
+        // Win32 sends position notifications before SetWindowPos returns. Don't let
+        // those notifications drain later commands or signal a worker's idle barrier early.
+        if (uiDispatcher.CheckAccess() && (allowNestedDispatch || !requestedPresentationState.HasValue))
         {
             HandleUpdate();
         }
@@ -910,18 +936,16 @@ internal partial class NativeWindow : DisposableReactiveObjectWithLogger, INativ
         visibilityAfterModal = null;
         var dialogOwnerHandle = Volatile.Read(ref appliedOwnerHandle);
         NativeWindowRegistry.Instance.TryGetWindow(dialogOwnerHandle, out var registeredOwner);
-        var ownerWasAlreadyDisabled = false;
+        IAsyncDisposable ownerLease = null;
         var disabledThreadWindows = new List<NativeWindow>();
         try
         {
             if (dialogOwnerHandle != IntPtr.Zero)
             {
                 Log.Debug($"Assigning dialog owner handle: {dialogOwnerHandle.ToHexadecimal()}");
-                if (registeredOwner != null)
-                    await registeredOwner.UpdateModalDisableAsync(1);
-                else
-                    ownerWasAlreadyDisabled = UnsafeNative.EnableWindow(dialogOwnerHandle, false);
-                Log.Debug($"Disabled modal owner window: {dialogOwnerHandle.ToHexadecimal()}, previously disabled: {ownerWasAlreadyDisabled}");
+                ownerLease = await PoeShared.Windowing.WindowModality.BlockOwnerAsync(new("HWND", dialogOwnerHandle),
+                    () => !UnsafeNative.EnableWindow(dialogOwnerHandle, false),
+                    () => UnsafeNative.EnableWindow(dialogOwnerHandle, true));
             }
             else
             {
@@ -938,7 +962,7 @@ internal partial class NativeWindow : DisposableReactiveObjectWithLogger, INativ
             {
                 if (ReferenceEquals(sibling, this) || ReferenceEquals(sibling, registeredOwner)
                     || sibling.uiDispatcher != uiDispatcher || !User32.IsWindowVisible(sibling.RegistryHandle)) continue;
-                sibling.UpdateModalDisable(1);
+                sibling.Modality.Acquire();
                 disabledThreadWindows.Add(sibling);
             }
 
@@ -967,30 +991,14 @@ internal partial class NativeWindow : DisposableReactiveObjectWithLogger, INativ
             });
 
             Log.Debug("Entering native WPF ShowDialog()");
-            Volatile.Write(ref modalShow, Interlocked.Increment(ref nextModalShow));
+            using var presentation = PoeShared.Windowing.WindowOwnership.PresentDialog(this, new("HWND", dialogOwnerHandle));
             window.ShowDialog();
             Log.Debug("Native WPF ShowDialog() has returned");
         }
         finally
         {
-            Volatile.Write(ref modalShow, 0);
-            foreach (var sibling in disabledThreadWindows) sibling.UpdateModalDisable(-1);
-            if (dialogOwnerHandle != IntPtr.Zero)
-            {
-                if (registeredOwner != null)
-                {
-                    await registeredOwner.UpdateModalDisableAsync(-1);
-                }
-                else if (ownerWasAlreadyDisabled)
-                {
-                    Log.Debug("Skipping owner re-enable because owner window was already disabled before ShowDialog()");
-                }
-                else
-                {
-                    UnsafeNative.EnableWindow(dialogOwnerHandle, true);
-                    Log.Debug($"Re-enabled modal owner window: {dialogOwnerHandle.ToHexadecimal()}");
-                }
-            }
+            foreach (var sibling in disabledThreadWindows) sibling.Modality.Release();
+            if (ownerLease != null) await ownerLease.DisposeAsync();
 
             modalPresentationPending = false;
             var showAfterModal = visibilityAfterModal == true;

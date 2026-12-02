@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.ComponentModel;
 using System.Drawing;
 using System.Reactive.Disposables;
@@ -8,11 +9,7 @@ using Avalonia.Controls.Chrome;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
-using PoeShared.Blazor.Wpf;
-using PoeShared.Logging;
 using PoeShared.Scaffolding;
-using Wpf = System.Windows;
-using WpfColor = System.Windows.Media.Color;
 using Unity;
 using Unity.Lifetime;
 using View = Avalonia.Controls.Window;
@@ -20,7 +17,7 @@ using View = Avalonia.Controls.Window;
 namespace PoeShared.Windowing;
 
 /// <summary>Thread-safe window controller. The platform view is materialized on the Avalonia UI thread.</summary>
-public sealed partial class AvaloniaNativeWindow : IAvaloniaWindowHost, IWindowAspectRatioController, PoeShared.Blazor.Wpf.Automation.IBlazorWindowAutomationIdentity
+public sealed partial class AvaloniaNativeWindow : IAvaloniaWindowHost, IModalWindowHost, IWindowDispatcher, IWindowAspectRatioController, IWindowAutomationIdentity
 {
     private bool handleCreated;
     private View? attachedView;
@@ -28,6 +25,7 @@ public sealed partial class AvaloniaNativeWindow : IAvaloniaWindowHost, IWindowA
     private readonly IUnityContainer? defaultContainer;
     private readonly CompositeDisposable uiResources = new();
     private IUnityContainer? appliedContainer, scopeParent, contentScope;
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
     private Type? appliedBodyType, appliedTitleType;
     private AvaloniaWindowAccessor? accessor;
 
@@ -48,11 +46,11 @@ public sealed partial class AvaloniaNativeWindow : IAvaloniaWindowHost, IWindowA
         });
     }
 
-    private Avalonia.Controls.Control ResolveView(Type type)
+    private Avalonia.Controls.Control ResolveView([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type type)
     {
         var parent = appliedContainer ?? defaultContainer;
         if (parent == null)
-            return resolveContent?.Invoke(type) ?? (Avalonia.Controls.Control)Activator.CreateInstance(type)!;
+            return (resolveContent ?? throw new InvalidOperationException("No window content resolver was configured."))(type);
         if (!ReferenceEquals(scopeParent, parent)) ReplaceContentScope(parent);
         var registry = contentScope!;
         return (Avalonia.Controls.Control)(registry.IsRegistered(type, AvaloniaWindowRegistrations.Shell)
@@ -70,7 +68,7 @@ public sealed partial class AvaloniaNativeWindow : IAvaloniaWindowHost, IWindowA
         var scope = parent.CreateChildContainer();
         uiResources.Add(scope);
         scope.RegisterInstance<INativeWindow>(this, new ExternallyControlledLifetimeManager());
-        scope.RegisterInstance<IBlazorWindowController>(this, new ExternallyControlledLifetimeManager());
+        scope.RegisterInstance<IWindowController>(this, new ExternallyControlledLifetimeManager());
         accessor = new AvaloniaWindowAccessor(this);
         scope.RegisterInstance<IAvaloniaWindowAccessor>(accessor);
         contentScope = scope;
@@ -114,13 +112,14 @@ public sealed partial class AvaloniaNativeWindow : IAvaloniaWindowHost, IWindowA
     {
         RegisterUiCleanup();
         values[nameof(AllowsTransparency)] = true;
-        values[nameof(BackgroundColor)] = WpfColor.FromArgb(255, 66, 66, 66);
-        values[nameof(Padding)] = new Wpf.Thickness(2);
+        values[nameof(BackgroundColor)] = new Argb32(255, 66, 66, 66);
+        values[nameof(Padding)] = new WindowInsets(2);
         values[nameof(Width)] = 300;
         values[nameof(Height)] = 200;
         values[nameof(ShowActivated)] = false;
-        values[nameof(ResizeMode)] = Wpf.ResizeMode.CanResizeWithGrip;
-        values[nameof(WindowStartupLocation)] = Wpf.WindowStartupLocation.CenterOwner;
+        values[nameof(ResizeMode)] = WindowResizeMode.CanResizeWithGrip;
+        Modality = new WindowModality(this, DisableInput, EnableInput);
+        values[nameof(WindowStartupLocation)] = WindowStartupLocation.CenterOwner;
     }
 
     public View GetOrCreateView()
@@ -149,7 +148,7 @@ public sealed partial class AvaloniaNativeWindow : IAvaloniaWindowHost, IWindowA
         var window = new View
         {
             Background = Brush(BackgroundColor), Padding = Convert(Padding),
-            TransparencyLevelHint = AllowsTransparency && TitleBarDisplayMode.ResolveForWpf() != TitleBarDisplayMode.System
+            TransparencyLevelHint = AllowsTransparency && TitleBarDisplayMode.ResolveForAvalonia() != TitleBarDisplayMode.System
                 ? [WindowTransparencyLevel.Transparent] : [WindowTransparencyLevel.None],
             Width = 300, Height = 200, ShowActivated = false,
             WindowStartupLocation = Avalonia.Controls.WindowStartupLocation.CenterOwner
@@ -158,14 +157,10 @@ public sealed partial class AvaloniaNativeWindow : IAvaloniaWindowHost, IWindowA
         return window;
     }
 
-    public Func<INativeWindow, Wpf.UIElement>? ContentFactory
-    {
-        get => null;
-        set { if (value != null) throw new NotSupportedException("Set ViewType to select Avalonia content."); }
-    }
-
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
     public Type? ViewType
     {
+        [UnconditionalSuppressMessage("Trimming", "IL2073", Justification = "The property bag entry is written only by this annotated setter.")]
         get => Read<Type?>();
         set
         {
@@ -185,11 +180,13 @@ public sealed partial class AvaloniaNativeWindow : IAvaloniaWindowHost, IWindowA
     private DockPanel? layout;
     private ContentControl? body, titleBar;
 
-    private Avalonia.Controls.Control? CreateContent(Type? type) => type == null ? null :
+    private Avalonia.Controls.Control? CreateContent([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type? type) => type == null ? null :
         ResolveView(type);
 
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
     public Type? ViewTypeForTitleBar
     {
+        [UnconditionalSuppressMessage("Trimming", "IL2073", Justification = "The property bag entry is written only by this annotated setter.")]
         get => Read<Type?>();
         set
         {
@@ -233,6 +230,7 @@ public sealed partial class AvaloniaNativeWindow : IAvaloniaWindowHost, IWindowA
 
     public AvaloniaNativeWindow(View view)
     {
+        Modality = new WindowModality(this, DisableInput, EnableInput);
         RegisterUiCleanup();
         Attach(view);
     }
@@ -261,13 +259,17 @@ public sealed partial class AvaloniaNativeWindow : IAvaloniaWindowHost, IWindowA
             handleCreated = view.TryGetPlatformHandle()?.Handle is not (null or 0);
         }
 
+        Anchors.Add(surfaceRegistration);
+        SnapshotSurface();
         windows.RemoveAll(entry => !entry.TryGetTarget(out _));
         windows.Add(new(this));
         appliedTopmost = view.Topmost;
         appliedShowActivated = view.ShowActivated;
         if (snapshot) Snapshot();
-        view.Opened += (_, _) => { lock (gate) handleCreated |= view.TryGetPlatformHandle()?.Handle is not (null or 0); };
+        view.Opened += (_, _) => { SnapshotSurface(); lock (gate) handleCreated |= view.TryGetPlatformHandle()?.Handle is not (null or 0); };
         view.PropertyChanged += ViewChanged;
+        view.Opened += ReapplySizeLimits;
+        view.ScalingChanged += ReapplySizeLimits;
         view.PositionChanged += PositionChanged;
         view.Resized += OnResized;
         view.Closing += OnClosing;
@@ -280,12 +282,27 @@ public sealed partial class AvaloniaNativeWindow : IAvaloniaWindowHost, IWindowA
         }
     }
 
-    private static System.Windows.Threading.Dispatcher WpfDispatcher => Dispatcher.UIThread.CheckAccess()
-        ? System.Windows.Threading.Dispatcher.CurrentDispatcher
-        : Dispatcher.UIThread.Invoke(() => System.Windows.Threading.Dispatcher.CurrentDispatcher);
-    System.Windows.Threading.Dispatcher IBlazorWindowNativeController.Dispatcher => WpfDispatcher;
+    IWindowDispatcher INativeWindow.Dispatcher => this;
+    bool IWindowDispatcher.CheckAccess() => Dispatcher.UIThread.CheckAccess();
+    void IWindowDispatcher.Post(Action action) => Dispatcher.UIThread.Post(action);
+    public WindowCapabilities Capabilities => OperatingSystem.IsWindows()
+        ? WindowCapabilities.ClickThrough | WindowCapabilities.ExternalOwner | WindowCapabilities.PreventActivation | WindowCapabilities.InteractiveAspectRatio
+        : WindowCapabilities.None;
+
+    private sealed record NativeSurface(WindowPlatformHandle Handle);
+    private NativeSurface? surface;
+    private readonly SerialDisposable surfaceRegistration = new();
+    private void SnapshotSurface()
+    {
+        var handle = view.TryGetPlatformHandle();
+        var next = handle == null ? null : new NativeSurface(new(handle.HandleDescriptor ?? "", handle.Handle));
+        if (Equals(Volatile.Read(ref surface), next)) return;
+        Volatile.Write(ref surface, next);
+        surfaceRegistration.Disposable = next == null ? null : WindowOwnership.Register(this, next.Handle);
+    }
+    public WindowPlatformHandle GetPlatformHandle() => Volatile.Read(ref surface)?.Handle ?? default;
+
     public CompositeDisposable Anchors { get; } = new();
-    public IFluentLog Log { get; } = typeof(AvaloniaNativeWindow).PrepareLogger();
     public event PropertyChangedEventHandler? PropertyChanged;
     public void RaisePropertyChanged(string? propertyName) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
@@ -395,7 +412,7 @@ public sealed partial class AvaloniaNativeWindow : IAvaloniaWindowHost, IWindowA
     {
         command.Reject?.Invoke(ex);
         commandError ??= ex;
-        Log.Error("Window command failed", ex);
+        System.Diagnostics.Trace.TraceError("Window command failed: {0}", ex);
     }
 
     private void Queue(Action action, Action<Exception>? reject = null, CommandKind kind = CommandKind.Window)
@@ -447,9 +464,9 @@ public sealed partial class AvaloniaNativeWindow : IAvaloniaWindowHost, IWindowA
         }
         view.Activate();
     });
-    public void Minimize() => WindowState = Wpf.WindowState.Minimized;
-    public void Maximize() => WindowState = Wpf.WindowState.Maximized;
-    public void Restore() => WindowState = Wpf.WindowState.Normal;
+    public void Minimize() => WindowState = WindowState.Minimized;
+    public void Maximize() => WindowState = WindowState.Maximized;
+    public void Restore() => WindowState = WindowState.Normal;
     public void Dispose()
     {
         Command[] abandoned;
@@ -510,6 +527,9 @@ public sealed partial class AvaloniaNativeWindow : IAvaloniaWindowHost, IWindowA
         values.Remove(nameof(ViewTypeForTitleBar));
         values.Remove(nameof(DataContext));
         values.Remove(nameof(Container));
+        values.Remove(nameof(Owner));
+        managedOwner = null;
+        Volatile.Write(ref requestedOwner, null);
         appliedContainer = null;
         appliedBodyType = null;
         appliedTitleType = null;
@@ -527,6 +547,7 @@ public sealed partial class AvaloniaNativeWindow : IAvaloniaWindowHost, IWindowA
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        Volatile.Write(ref surface, null);
         Command[] abandoned;
         lock (gate)
         {
@@ -542,6 +563,8 @@ public sealed partial class AvaloniaNativeWindow : IAvaloniaWindowHost, IWindowA
         ObserveOwner(null);
         Remember(nameof(IsVisible), false);
         var closingView = attachedView!;
+        closingView.Opened -= ReapplySizeLimits;
+        closingView.ScalingChanged -= ReapplySizeLimits;
         closingView.PropertyChanged -= ViewChanged;
         closingView.PositionChanged -= PositionChanged;
         closingView.Resized -= OnResized;
@@ -566,9 +589,32 @@ public sealed partial class AvaloniaNativeWindow : IAvaloniaWindowHost, IWindowA
             if (entry.TryGetTarget(out var window) && !window.closed) yield return window;
     }
 
-    private View? Owner()
+    private INativeWindow? requestedOwner;
+    private INativeWindow? managedOwner;
+    private WeakReference<INativeWindow>? automaticController;
+    private INativeWindow? EffectiveController => managedOwner ?? (appliedOwner == 0 && appliedAutoOwner &&
+        automaticController?.TryGetTarget(out var controller) == true ? controller : null);
+    private nint EffectiveOwnerHandle => EffectiveController is { } controller && controller is not AvaloniaNativeWindow
+        ? (managedOwner == null ? controller.GetPlatformHandle().Value : WindowOwnership.GetOwnerHandle(controller, appliedOwner)) : appliedOwner;
+    public INativeWindow? Owner
+    {
+        get => Volatile.Read(ref requestedOwner);
+        set
+        {
+            lock (gate)
+            {
+                ObjectDisposedException.ThrowIf(closed || disposing, this);
+                WindowOwnership.SetOwner(this, ref requestedOwner, value);
+                Write(value, () => { managedOwner = value; ApplyOwner(); });
+            }
+        }
+    }
+
+    private View? ResolveOwner()
     {
         var desktop = Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime;
+        if (managedOwner is AvaloniaNativeWindow localOwner) return localOwner.GetOrCreateView();
+        if (managedOwner != null) return null;
         if (appliedOwner != 0)
             return LiveWindows().Select(window => window.attachedView)
                 .FirstOrDefault(candidate => candidate != view && candidate?.TryGetPlatformHandle()?.Handle == appliedOwner)
@@ -577,6 +623,14 @@ public sealed partial class AvaloniaNativeWindow : IAvaloniaWindowHost, IWindowA
         if (!automaticOwnerSelected)
         {
             automaticOwnerSelected = true;
+            if (OperatingSystem.IsWindows())
+            {
+                var foreground = WindowOwnership.Find(new("HWND", GetForegroundWindow()));
+                if (foreground == this || foreground?.IsVisible != true)
+                    foreground = WindowOwnership.Find(new("HWND", desktop?.MainWindow?.TryGetPlatformHandle()?.Handle ?? 0));
+                if (WindowOwnership.SelectOwner(this, foreground) is { } selected)
+                    automaticController = new(selected);
+            }
             var candidate = desktop?.Windows.FirstOrDefault(w => w != view && w.IsActive && w.IsVisible)
                 ?? desktop?.MainWindow;
             var visited = new HashSet<View> { view };
@@ -588,27 +642,32 @@ public sealed partial class AvaloniaNativeWindow : IAvaloniaWindowHost, IWindowA
                 candidate = blocker.view;
             }
         }
+        if (automaticController?.TryGetTarget(out var selectedOwner) == true)
+            return (selectedOwner as AvaloniaNativeWindow)?.attachedView;
         return automaticOwner != null && automaticOwner.TryGetTarget(out var owner) && owner.TryGetPlatformHandle() != null
             ? owner : null;
     }
-    private int modalDisableCount;
-    private bool enabledBeforeModal;
-    private IDisposable DisableForModal()
+    public WindowModality Modality { get; }
+
+    private bool DisableInput()
     {
-        var hwnd = view.TryGetPlatformHandle() is { HandleDescriptor: "HWND" } platform ? platform.Handle : 0;
-        if (modalDisableCount++ == 0)
+        if (closed) return false;
+        if (view.TryGetPlatformHandle() is { HandleDescriptor: "HWND", Handle: var hwnd })
         {
-            enabledBeforeModal = hwnd == 0 ? view.IsEnabled : IsWindowEnabled(hwnd);
-            if (hwnd != 0) EnableWindow(hwnd, false);
-            else view.SetCurrentValue(Avalonia.Input.InputElement.IsEnabledProperty, false);
+            var enabled = IsWindowEnabled(hwnd);
+            EnableWindow(hwnd, false);
+            return enabled;
         }
-        return Disposable.Create(() =>
-        {
-            var enable = --modalDisableCount == 0 && enabledBeforeModal;
-            if (closed) return;
-            if (hwnd != 0) EnableWindow(hwnd, enable);
-            else view.SetCurrentValue(Avalonia.Input.InputElement.IsEnabledProperty, enable);
-        });
+        var wasEnabled = view.IsEnabled;
+        view.SetCurrentValue(Avalonia.Input.InputElement.IsEnabledProperty, false);
+        return wasEnabled;
+    }
+
+    private void EnableInput()
+    {
+        if (closed) return;
+        if (view.TryGetPlatformHandle() is { HandleDescriptor: "HWND", Handle: var hwnd }) EnableWindow(hwnd, true);
+        else view.SetCurrentValue(Avalonia.Input.InputElement.IsEnabledProperty, true);
     }
 
     // Native dispatcher frames unwind newest first, even if an older dialog is hidden early.
@@ -618,16 +677,22 @@ public sealed partial class AvaloniaNativeWindow : IAvaloniaWindowHost, IWindowA
     {
         if (view.IsVisible || dialogSequence != 0)
             throw new InvalidOperationException("Cannot show a visible window as a dialog.");
-        var owner = Owner();
+        var owner = ResolveOwner();
         var frame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         modalFrames.Add(frame);
         var disabledWindows = new CompositeDisposable();
+        var parentHandle = owner?.TryGetPlatformHandle();
+        using var presentation = WindowOwnership.PresentDialog(this, parentHandle == null ? new("HWND", EffectiveOwnerHandle)
+            : new(parentHandle.HandleDescriptor ?? "", parentHandle.Handle));
         modalParent = owner;
         dialogSequence = ++nextDialog;
         try
         {
             foreach (var window in LiveWindows().Where(w => w != this && w.view.IsVisible).ToArray())
-                disabledWindows.Add(window.DisableForModal());
+            {
+                window.Modality.Acquire();
+                disabledWindows.Add(Disposable.Create(window.Modality.Release));
+            }
             using var registration = token.Register(() => Dispatcher.UIThread.Post(() =>
             {
                 if (!closed && dialogSequence != 0) view.Close();
@@ -680,28 +745,30 @@ public sealed partial class AvaloniaNativeWindow : IAvaloniaWindowHost, IWindowA
     }
     private async Task ShowWithoutManagedOwner()
     {
-        var handle = appliedOwner;
+        var handle = EffectiveOwnerHandle;
+        IAsyncDisposable? ownerLease = null;
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void Complete(object? sender, EventArgs e) => done.TrySetResult();
         modalVisibility = done;
-        view.Closed += Complete;
-        bool disable = handle != 0 && IsWindowEnabled(handle);
+        var dialogView = view;
+        dialogView.Closed += Complete;
         try
         {
+            if (OperatingSystem.IsWindows() && handle != 0)
+                ownerLease = await WindowModality.BlockOwnerAsync(new("HWND", handle),
+                    () => !EnableWindow(handle, false), () => EnableWindow(handle, true));
+            if (done.Task.IsCompleted) return;
             SetVisible(true);
-            if (disable) EnableWindow(handle, false);
             await done.Task;
         }
         finally
         {
-            if (disable) EnableWindow(handle, true);
+            if (ownerLease != null) await ownerLease.DisposeAsync();
             modalVisibility = null;
-            view.Closed -= Complete;
+            dialogView.Closed -= Complete;
         }
     }
 
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool EnableWindow(nint hwnd, bool enabled);
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsWindowEnabled(nint hwnd);
 
     public nint GetWindowHandle()
     {

@@ -50,7 +50,7 @@ internal partial class NativeWindow
         /// <summary>
         /// Replaces the hosted user content. Invoked on the window's own UI thread via the command queue.
         /// </summary>
-        public abstract void UpdateHostedContent(Func<INativeWindow, UIElement> contentFactory);
+        public virtual void UpdateHostedContent(object model) { }
 
         /// <summary>
         /// Content which is shown inside the title bar area when the System title bar display mode is active.
@@ -131,7 +131,14 @@ internal partial class NativeWindow
         {
             TrySetAllowsTransparency(owner.AllowsTransparency, displayMode);
             WindowStyle = WindowStyle.None;
-            WindowChrome.SetWindowChrome(this, null);
+            // WPF can still have a template fixup queued for the installed WindowChrome.
+            // Keep that worker's chrome valid while removing the caption and frame.
+            if (WindowChrome.GetWindowChrome(this) != null)
+                WindowChrome.SetWindowChrome(this, new WindowChrome
+                {
+                    CaptionHeight = 0, ResizeBorderThickness = default, GlassFrameThickness = default,
+                    CornerRadius = default, UseAeroCaptionButtons = false
+                });
             titleBarContentHost.Content = null;
             titleBarHost.Visibility = Visibility.Collapsed;
             titleBarHost.Height = 0;
@@ -266,7 +273,7 @@ internal partial class NativeWindow
     }
 
     /// <summary>
-    /// Plain WPF window view - hosts arbitrary caller-supplied WPF content produced by <see cref="INativeWindow.ContentFactory"/>.
+    /// Plain WPF window view - hosts arbitrary a model rendered through WPF data templates.
     /// No Blazor/WebView2 involvement whatsoever.
     /// </summary>
     private sealed class NativeWindowView : WindowView
@@ -288,10 +295,10 @@ internal partial class NativeWindow
 
         public override FrameworkElement ContentControl => contentHost;
 
-        public override void UpdateHostedContent(Func<INativeWindow, UIElement> contentFactory)
+        public override void UpdateHostedContent(object model)
         {
             Dispatcher.VerifyAccess();
-            contentHost.Content = contentFactory?.Invoke(OwnerController);
+            contentHost.Content = model;
         }
     }
 }

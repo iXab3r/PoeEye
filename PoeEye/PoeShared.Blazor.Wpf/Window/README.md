@@ -9,10 +9,10 @@
 # Class structure
 - `NativeWindow` (`INativeWindow`) - Blazor-agnostic core: dispatcher, command channel (Queue), revisioned
   property mirror (PropertyHolder), lifecycle, title bar chrome/transparency logic (WindowView).
-  Hosts arbitrary WPF content supplied via `ContentFactory` (invoked on the window's own UI thread).
+  Presents the shared window DataContext through WPF data templates.
 - `BlazorWindow` (`IBlazorWindow : INativeWindow`) - specialization which hosts Blazor/WebView2 content
   (body + title bar `BlazorContentControl`s), child Unity container, file providers, dev tools and
-  automation registrar wiring. `ContentFactory` is not supported there - it throws, use `ViewType`.
+  automation registrar wiring. ViewType selects the Blazor component for the shared DataContext.
 
 # Problems
 - race condition when window notifies about its own properties update (e.g. dragging/resizing) + user sets value.

@@ -6,51 +6,49 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
-using PoeShared.Blazor.Wpf;
-using Keys = System.Windows.Input;
 
 namespace PoeShared.Windowing;
 
 public sealed partial class AvaloniaNativeWindow
 {
-    public event Keys.KeyEventHandler? KeyDown;
-    public IObservable<Keys.KeyEventArgs> WhenKeyDown => Observable.FromEventPattern<Keys.KeyEventHandler, Keys.KeyEventArgs>(
+    public event EventHandler<WindowKeyEventArgs>? KeyDown;
+    public IObservable<WindowKeyEventArgs> WhenKeyDown => Observable.FromEventPattern<EventHandler<WindowKeyEventArgs>, WindowKeyEventArgs>(
         h => KeyDown += h, h => KeyDown -= h).Select(e => e.EventArgs);
 
-    public event Keys.KeyEventHandler? KeyUp;
-    public IObservable<Keys.KeyEventArgs> WhenKeyUp => Observable.FromEventPattern<Keys.KeyEventHandler, Keys.KeyEventArgs>(
+    public event EventHandler<WindowKeyEventArgs>? KeyUp;
+    public IObservable<WindowKeyEventArgs> WhenKeyUp => Observable.FromEventPattern<EventHandler<WindowKeyEventArgs>, WindowKeyEventArgs>(
         h => KeyUp += h, h => KeyUp -= h).Select(e => e.EventArgs);
 
-    public event Keys.KeyEventHandler? PreviewKeyDown;
-    public IObservable<Keys.KeyEventArgs> WhenPreviewKeyDown => Observable.FromEventPattern<Keys.KeyEventHandler, Keys.KeyEventArgs>(
+    public event EventHandler<WindowKeyEventArgs>? PreviewKeyDown;
+    public IObservable<WindowKeyEventArgs> WhenPreviewKeyDown => Observable.FromEventPattern<EventHandler<WindowKeyEventArgs>, WindowKeyEventArgs>(
         h => PreviewKeyDown += h, h => PreviewKeyDown -= h).Select(e => e.EventArgs);
 
-    public event Keys.KeyEventHandler? PreviewKeyUp;
-    public IObservable<Keys.KeyEventArgs> WhenPreviewKeyUp => Observable.FromEventPattern<Keys.KeyEventHandler, Keys.KeyEventArgs>(
+    public event EventHandler<WindowKeyEventArgs>? PreviewKeyUp;
+    public IObservable<WindowKeyEventArgs> WhenPreviewKeyUp => Observable.FromEventPattern<EventHandler<WindowKeyEventArgs>, WindowKeyEventArgs>(
         h => PreviewKeyUp += h, h => PreviewKeyUp -= h).Select(e => e.EventArgs);
 
-    public event Keys.MouseButtonEventHandler? MouseDown;
-    public IObservable<Keys.MouseButtonEventArgs> WhenMouseDown => Observable.FromEventPattern<Keys.MouseButtonEventHandler, Keys.MouseButtonEventArgs>(
+    public event EventHandler<WindowPointerEventArgs>? MouseDown;
+    public IObservable<WindowPointerEventArgs> WhenMouseDown => Observable.FromEventPattern<EventHandler<WindowPointerEventArgs>, WindowPointerEventArgs>(
         h => MouseDown += h, h => MouseDown -= h).Select(e => e.EventArgs);
 
-    public event Keys.MouseButtonEventHandler? MouseUp;
-    public IObservable<Keys.MouseButtonEventArgs> WhenMouseUp => Observable.FromEventPattern<Keys.MouseButtonEventHandler, Keys.MouseButtonEventArgs>(
+    public event EventHandler<WindowPointerEventArgs>? MouseUp;
+    public IObservable<WindowPointerEventArgs> WhenMouseUp => Observable.FromEventPattern<EventHandler<WindowPointerEventArgs>, WindowPointerEventArgs>(
         h => MouseUp += h, h => MouseUp -= h).Select(e => e.EventArgs);
 
-    public event Keys.MouseButtonEventHandler? PreviewMouseDown;
-    public IObservable<Keys.MouseButtonEventArgs> WhenPreviewMouseDown => Observable.FromEventPattern<Keys.MouseButtonEventHandler, Keys.MouseButtonEventArgs>(
+    public event EventHandler<WindowPointerEventArgs>? PreviewMouseDown;
+    public IObservable<WindowPointerEventArgs> WhenPreviewMouseDown => Observable.FromEventPattern<EventHandler<WindowPointerEventArgs>, WindowPointerEventArgs>(
         h => PreviewMouseDown += h, h => PreviewMouseDown -= h).Select(e => e.EventArgs);
 
-    public event Keys.MouseButtonEventHandler? PreviewMouseUp;
-    public IObservable<Keys.MouseButtonEventArgs> WhenPreviewMouseUp => Observable.FromEventPattern<Keys.MouseButtonEventHandler, Keys.MouseButtonEventArgs>(
+    public event EventHandler<WindowPointerEventArgs>? PreviewMouseUp;
+    public IObservable<WindowPointerEventArgs> WhenPreviewMouseUp => Observable.FromEventPattern<EventHandler<WindowPointerEventArgs>, WindowPointerEventArgs>(
         h => PreviewMouseUp += h, h => PreviewMouseUp -= h).Select(e => e.EventArgs);
 
-    public event Keys.MouseEventHandler? MouseMove;
-    public IObservable<Keys.MouseEventArgs> WhenMouseMove => Observable.FromEventPattern<Keys.MouseEventHandler, Keys.MouseEventArgs>(
+    public event EventHandler<WindowPointerEventArgs>? MouseMove;
+    public IObservable<WindowPointerEventArgs> WhenMouseMove => Observable.FromEventPattern<EventHandler<WindowPointerEventArgs>, WindowPointerEventArgs>(
         h => MouseMove += h, h => MouseMove -= h).Select(e => e.EventArgs);
 
-    public event Keys.MouseEventHandler? PreviewMouseMove;
-    public IObservable<Keys.MouseEventArgs> WhenPreviewMouseMove => Observable.FromEventPattern<Keys.MouseEventHandler, Keys.MouseEventArgs>(
+    public event EventHandler<WindowPointerEventArgs>? PreviewMouseMove;
+    public IObservable<WindowPointerEventArgs> WhenPreviewMouseMove => Observable.FromEventPattern<EventHandler<WindowPointerEventArgs>, WindowPointerEventArgs>(
         h => PreviewMouseMove += h, h => PreviewMouseMove -= h).Select(e => e.EventArgs);
 
     public event EventHandler? Activated;
@@ -104,90 +102,127 @@ public sealed partial class AvaloniaNativeWindow
         view.Unloaded += (_, e) => { PublishOnce(unloadedSignal, e); Unloaded?.Invoke(this, e); };
         view.Activated += (_, e) => Activated?.Invoke(this, e);
         view.Deactivated += (_, e) => Deactivated?.Invoke(this, e);
+        view.AddHandler(InputElement.PointerReleasedEvent, (_, e) =>
+        {
+            if (e.GetCurrentPoint(view).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonReleased)
+                ForgetPress(e.Pointer);
+        }, RoutingStrategies.Tunnel, true);
+        view.AddHandler(InputElement.PointerCaptureLostEvent, (_, e) => ForgetPress(e.Pointer), RoutingStrategies.Bubble, true);
+        view.Deactivated += (_, _) => Volatile.Write(ref pointerPress, null);
         foreach (var route in new[] { RoutingStrategies.Tunnel, RoutingStrategies.Bubble })
         {
             bool preview = route == RoutingStrategies.Tunnel;
             view.AddHandler(InputElement.KeyDownEvent, (_, e) =>
             {
-                Key(e, preview ? PreviewKeyDown : KeyDown, preview ? Keys.Keyboard.PreviewKeyDownEvent : Keys.Keyboard.KeyDownEvent);
+                Key(e, preview ? PreviewKeyDown : KeyDown);
                 if (preview && !e.Handled && e.Key == Avalonia.Input.Key.F8 && accessor?.AreWindowShortcutsSuppressed != true)
                 {
                     IsDebugMode = !IsDebugMode;
                     e.Handled = true;
                 }
             }, route);
-            view.AddHandler(InputElement.KeyUpEvent, (_, e) => Key(e, preview ? PreviewKeyUp : KeyUp,
-                preview ? Keys.Keyboard.PreviewKeyUpEvent : Keys.Keyboard.KeyUpEvent), route);
-            view.AddHandler(InputElement.PointerPressedEvent, (_, e) => Button(e, preview ? PreviewMouseDown : MouseDown,
-                preview ? Keys.Mouse.PreviewMouseDownEvent : Keys.Mouse.MouseDownEvent), route);
-            view.AddHandler(InputElement.PointerReleasedEvent, (_, e) => Button(e, preview ? PreviewMouseUp : MouseUp,
-                preview ? Keys.Mouse.PreviewMouseUpEvent : Keys.Mouse.MouseUpEvent), route);
+            view.AddHandler(InputElement.KeyUpEvent, (_, e) => Key(e, preview ? PreviewKeyUp : KeyUp), route);
+            view.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+            {
+                if (preview && e.GetCurrentPoint(view).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed)
+                    Volatile.Write(ref pointerPress, e);
+                Button(e, preview ? PreviewMouseDown : MouseDown);
+            }, route);
+            view.AddHandler(InputElement.PointerReleasedEvent, (_, e) => Button(e, preview ? PreviewMouseUp : MouseUp), route);
             view.AddHandler(InputElement.PointerMovedEvent, (_, e) =>
             {
                 var handler = preview ? PreviewMouseMove : MouseMove;
                 if (handler == null) return;
-                var args = new Keys.MouseEventArgs(Keys.Mouse.PrimaryDevice, (int)e.Timestamp)
-                { RoutedEvent = preview ? Keys.Mouse.PreviewMouseMoveEvent : Keys.Mouse.MouseMoveEvent };
+                var args = PointerArgs(e, null);
                 handler(this, args);
                 e.Handled |= args.Handled;
             }, route);
         }
     }
 
-    private void Key(KeyEventArgs e, Keys.KeyEventHandler? handler, System.Windows.RoutedEvent routed)
+    private static WindowModifiers Modifiers(KeyModifiers modifiers)
+    {
+        var result = WindowModifiers.None;
+        if (modifiers.HasFlag(KeyModifiers.Alt)) result |= WindowModifiers.Alt;
+        if (modifiers.HasFlag(KeyModifiers.Control)) result |= WindowModifiers.Control;
+        if (modifiers.HasFlag(KeyModifiers.Shift)) result |= WindowModifiers.Shift;
+        if (modifiers.HasFlag(KeyModifiers.Meta)) result |= WindowModifiers.Meta;
+        return result;
+    }
+
+    private void Key(KeyEventArgs e, EventHandler<WindowKeyEventArgs>? handler)
     {
         if (handler == null) return;
-        var key = Keys.KeyInterop.KeyFromVirtualKey(Avalonia.Win32.Input.KeyInterop.VirtualKeyFromKey(e.Key));
-        var args = new Keys.KeyEventArgs(Keys.Keyboard.PrimaryDevice, keyboardSource ??= new KeyboardSource(), Environment.TickCount, key)
-            { RoutedEvent = routed };
+        var args = new WindowKeyEventArgs((WindowKey)e.Key, (WindowPhysicalKey)e.PhysicalKey, Modifiers(e.KeyModifiers));
         handler(this, args);
         e.Handled |= args.Handled;
     }
 
-    private KeyboardSource? keyboardSource;
-    private sealed class KeyboardSource : System.Windows.PresentationSource
+    private WindowPointerEventArgs PointerArgs(PointerEventArgs e, WindowMouseButton? button)
     {
-        public override System.Windows.Media.Visual? RootVisual { get; set; }
-        public override bool IsDisposed => false;
-        protected override System.Windows.Media.CompositionTarget? GetCompositionTargetCore() => null;
+        var point = e.GetPosition(view);
+        return new(point.X, point.Y, Modifiers(e.KeyModifiers), button, e is PointerPressedEventArgs press ? press.ClickCount : 0);
     }
 
-    private void Button(PointerEventArgs e, Keys.MouseButtonEventHandler? handler, System.Windows.RoutedEvent routed)
+    private void Button(PointerEventArgs e, EventHandler<WindowPointerEventArgs>? handler)
     {
         if (handler == null) return;
         var button = e.GetCurrentPoint(view).Properties.PointerUpdateKind switch
         {
-            PointerUpdateKind.LeftButtonPressed or PointerUpdateKind.LeftButtonReleased => Keys.MouseButton.Left,
-            PointerUpdateKind.MiddleButtonPressed or PointerUpdateKind.MiddleButtonReleased => Keys.MouseButton.Middle,
-            PointerUpdateKind.RightButtonPressed or PointerUpdateKind.RightButtonReleased => Keys.MouseButton.Right,
-            PointerUpdateKind.XButton1Pressed or PointerUpdateKind.XButton1Released => Keys.MouseButton.XButton1,
-            PointerUpdateKind.XButton2Pressed or PointerUpdateKind.XButton2Released => Keys.MouseButton.XButton2,
-            _ => (Keys.MouseButton?)null
+            PointerUpdateKind.LeftButtonPressed or PointerUpdateKind.LeftButtonReleased => WindowMouseButton.Left,
+            PointerUpdateKind.MiddleButtonPressed or PointerUpdateKind.MiddleButtonReleased => WindowMouseButton.Middle,
+            PointerUpdateKind.RightButtonPressed or PointerUpdateKind.RightButtonReleased => WindowMouseButton.Right,
+            PointerUpdateKind.XButton1Pressed or PointerUpdateKind.XButton1Released => WindowMouseButton.XButton1,
+            PointerUpdateKind.XButton2Pressed or PointerUpdateKind.XButton2Released => WindowMouseButton.XButton2,
+            _ => (WindowMouseButton?)null
         };
         if (button == null) return;
-        var args = new Keys.MouseButtonEventArgs(Keys.Mouse.PrimaryDevice, (int)e.Timestamp, button.Value) { RoutedEvent = routed };
+        var args = PointerArgs(e, button);
         handler(this, args);
         e.Handled |= args.Handled;
     }
 
-    public IDisposable EnableDragMove() => StartPointerOperation(2); // HTCAPTION
+    private PointerPressedEventArgs? pointerPress;
 
-    public IDisposable EnableResize(WindowResizeDirection direction) => StartPointerOperation(direction switch
+    private void ForgetPress(IPointer pointer)
     {
-        WindowResizeDirection.Left => 10, WindowResizeDirection.Right => 11, WindowResizeDirection.Top => 12,
-        WindowResizeDirection.TopLeft => 13, WindowResizeDirection.TopRight => 14, WindowResizeDirection.Bottom => 15,
-        WindowResizeDirection.BottomLeft => 16, WindowResizeDirection.BottomRight => 17,
-        _ => throw new ArgumentOutOfRangeException(nameof(direction))
-    });
+        var press = Volatile.Read(ref pointerPress);
+        if (press?.Pointer == pointer) Interlocked.CompareExchange(ref pointerPress, null, press);
+    }
+
+    public IDisposable EnableDragMove() => StartPointerOperation(WindowResizeDirection.None);
+    public IDisposable EnableResize(WindowResizeDirection direction) => direction == WindowResizeDirection.None
+        ? throw new ArgumentOutOfRangeException(nameof(direction)) : StartPointerOperation(direction);
 
     private long pointerOperation;
-    private IDisposable StartPointerOperation(int hitTest)
+    private IDisposable StartPointerOperation(WindowResizeDirection direction)
     {
+        var initiatingPress = Volatile.Read(ref pointerPress);
         long id = Interlocked.Increment(ref pointerOperation);
         Queue(() =>
         {
-            if (id != Interlocked.Read(ref pointerOperation) || !view.IsVisible ||
-                view.TryGetPlatformHandle() is not { HandleDescriptor: "HWND" } platform) return;
+            if (id != Interlocked.Read(ref pointerOperation) || !view.IsVisible) return;
+            if (view.TryGetPlatformHandle() is not { HandleDescriptor: "HWND" } platform)
+            {
+                if (initiatingPress is not { } press || !ReferenceEquals(press, Interlocked.CompareExchange(ref pointerPress, null, press))) return;
+                if (direction == WindowResizeDirection.None) view.BeginMoveDrag(press);
+                else view.BeginResizeDrag(direction switch
+                {
+                    WindowResizeDirection.Left => WindowEdge.West, WindowResizeDirection.Right => WindowEdge.East,
+                    WindowResizeDirection.Top => WindowEdge.North, WindowResizeDirection.Bottom => WindowEdge.South,
+                    WindowResizeDirection.TopLeft => WindowEdge.NorthWest, WindowResizeDirection.TopRight => WindowEdge.NorthEast,
+                    WindowResizeDirection.BottomLeft => WindowEdge.SouthWest, WindowResizeDirection.BottomRight => WindowEdge.SouthEast,
+                    _ => throw new ArgumentOutOfRangeException(nameof(direction))
+                }, press);
+                return;
+            }
+            int hitTest = direction switch
+            {
+                WindowResizeDirection.None => 2, WindowResizeDirection.Left => 10, WindowResizeDirection.Right => 11,
+                WindowResizeDirection.Top => 12, WindowResizeDirection.TopLeft => 13, WindowResizeDirection.TopRight => 14,
+                WindowResizeDirection.Bottom => 15, WindowResizeDirection.BottomLeft => 16, WindowResizeDirection.BottomRight => 17,
+                _ => throw new ArgumentOutOfRangeException(nameof(direction))
+            };
             if ((GetAsyncKeyState(1) & 0x8000) == 0 || !GetCursorPos(out var cursor)) return;
             ReleaseCapture();
             PostMessageW(platform.Handle, 0x00A1, hitTest, (cursor.Y << 16) | (cursor.X & 0xffff));
@@ -206,8 +241,4 @@ public sealed partial class AvaloniaNativeWindow
         });
     }
 
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ReleaseCapture();
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetCursorPos(out System.Drawing.Point cursor);
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool PostMessageW(nint hwnd, uint message, nint wParam, nint lParam);
 }

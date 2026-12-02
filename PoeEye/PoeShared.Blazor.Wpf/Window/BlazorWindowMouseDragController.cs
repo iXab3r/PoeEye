@@ -1,4 +1,7 @@
-﻿using System.Drawing;
+using PoeShared.Windowing.Wpf;
+using PoeShared.Logging;
+using INativeWindow = PoeShared.Windowing.INativeWindow;
+using System.Drawing;
 using System.Reactive.Disposables;
 using System.Windows.Forms;
 using PoeShared.Scaffolding;
@@ -16,10 +19,10 @@ public class BlazorWindowMouseDragController : BlazorWindowMouseDragControllerBa
         System.Windows.UIElement contentControl) : base(blazorWindow, contentControl)
     {
         DragSize = SystemInformation.DragSize;
-        blazorWindow.Log.Debug($"Window dragging has been started: {new { StartPoint, WindowInitialPosition, DragSize }}");
+        DragLog.Debug($"Window dragging has been started: {new { StartPoint, WindowInitialPosition, DragSize }}");
         Disposable.Create(() =>
         {
-            blazorWindow.Log.Debug($"Window dragging has stopped: {new
+            DragLog.Debug($"Window dragging has stopped: {new
             {
                 StartPoint,
                 EndPoint = CursorPosition,
@@ -39,6 +42,6 @@ public class BlazorWindowMouseDragController : BlazorWindowMouseDragControllerBa
 
     protected override void HandleMove(int deltaX, int deltaY)
     {
-        BlazorWindow.SetWindowPos(new Point(WindowInitialPosition.X + deltaX, WindowInitialPosition.Y + deltaY));
+        BlazorWindow.SetWindowPos(new Point(WindowInitialPosition.X + deltaX, WindowInitialPosition.Y + deltaY).ToWindowPoint());
     }
 }

@@ -46,7 +46,6 @@ internal partial class BlazorWindow : NativeWindow, IWpfBlazorWindow
             ViewType = null;
             ViewTypeForTitleBar = null;
             Container = null;
-            DataContext = null;
             ControlConfigurator = null;
         }).AddTo(Anchors);
 
@@ -70,7 +69,7 @@ internal partial class BlazorWindow : NativeWindow, IWpfBlazorWindow
 
     public Type ViewTypeForTitleBar { get; set; }
 
-    public object DataContext { get; set; }
+
 
     [Obsolete($"Replaced with {nameof(DataContext)} - to be removed in future versions")]
     [Browsable(false)]
@@ -87,21 +86,6 @@ internal partial class BlazorWindow : NativeWindow, IWpfBlazorWindow
     public ImmutableArray<IFileInfo> AdditionalFiles { get; set; } = ImmutableArray<IFileInfo>.Empty;
 
     public IFileProvider AdditionalFileProvider { get; set; }
-
-    /// <summary>
-    /// Blazor windows host Blazor content - arbitrary WPF content is not supported, use <see cref="ViewType"/> instead.
-    /// </summary>
-    public override Func<INativeWindow, UIElement> ContentFactory
-    {
-        get => null;
-        set
-        {
-            if (value != null)
-            {
-                throw new NotSupportedException($"{nameof(BlazorWindow)} hosts Blazor content - assign {nameof(ViewType)} instead of {nameof(ContentFactory)}");
-            }
-        }
-    }
 
     public IDisposable RegisterFileProvider(IFileProvider fileProvider)
     {
@@ -154,8 +138,8 @@ internal partial class BlazorWindow : NativeWindow, IWpfBlazorWindow
             .AddTo(anchors);
 
         // events propagation - WebView2 swallows input, so events are tracked on the WebViews rather than on the window
-        SubscribeToInputEvents(view.BodyContentControl.WebView, anchors);
-        SubscribeToInputEvents(view.TitleBarContentControl.WebView, anchors);
+        SubscribeToInputEvents(view.BodyContentControl.WebView, view, anchors);
+        SubscribeToInputEvents(view.TitleBarContentControl.WebView, view, anchors);
     }
 
     private protected override bool HandleCommand(IWindowEvent windowEvent, WindowView window)

@@ -1,3 +1,6 @@
+using PoeShared.Windowing.Wpf;
+using PoeShared.Logging;
+using INativeWindow = PoeShared.Windowing.INativeWindow;
 using System;
 using System.Drawing;
 using System.Diagnostics;
@@ -19,6 +22,7 @@ namespace PoeShared.Blazor.Wpf;
 /// </summary>
 public abstract class BlazorWindowMouseDragControllerBase : DisposableReactiveObject
 {
+    protected static readonly IFluentLog DragLog = typeof(BlazorWindowMouseDragControllerBase).PrepareLogger();
     private static readonly TimeSpan DragGapWarningThreshold = TimeSpan.FromMilliseconds(120);
     private static readonly TimeSpan DragPollingInterval = TimeSpan.FromMilliseconds(16);
 
@@ -39,13 +43,13 @@ public abstract class BlazorWindowMouseDragControllerBase : DisposableReactiveOb
         ContentControl = contentControl;
 
         StartPoint = GetCursorPosition();
-        var initialWindowRect = blazorWindow.GetWindowRect();
+        var initialWindowRect = blazorWindow.GetWindowRect().ToDrawingRectangle();
         WindowInitialPosition = initialWindowRect.Location;
         WindowInitialSize = initialWindowRect.Size;
 
         if (!ContentControl.CaptureMouse())
         {
-            blazorWindow.Log.Warn($"Failed to capture mouse inside window {blazorWindow}; cursor polling will drive the drag session");
+            DragLog.Warn($"Failed to capture mouse inside window {blazorWindow}; cursor polling will drive the drag session");
         }
 
         originalCursor = Cursor.Current;
@@ -167,13 +171,13 @@ public abstract class BlazorWindowMouseDragControllerBase : DisposableReactiveOb
         {
             if (draggingStarted)
             {
-                BlazorWindow.Log.Warn(
+                DragLog.Warn(
                     $"Primary mouse button is no longer pressed while drag controller is still active. " +
                     $"Stopping drag defensively. MoveCount={moveIndex}, Cursor={current}, WindowRect={BlazorWindow.GetWindowRect()}, MouseCaptured={ContentControl.IsMouseCaptured}");
             }
             else
             {
-                BlazorWindow.Log.Debug(
+                DragLog.Debug(
                     $"Primary mouse button was released before drag threshold was reached. Stopping drag session. " +
                     $"MoveCount={moveIndex}, Cursor={current}, WindowRect={BlazorWindow.GetWindowRect()}, MouseCaptured={ContentControl.IsMouseCaptured}");
             }
@@ -196,7 +200,7 @@ public abstract class BlazorWindowMouseDragControllerBase : DisposableReactiveOb
                 var cursorDelta = hasLastCursorPosition
                     ? new Size(current.X - lastCursorPosition.X, current.Y - lastCursorPosition.Y)
                     : Size.Empty;
-                BlazorWindow.Log.Warn(
+                DragLog.Warn(
                     $"Drag move dispatch gap detected: GapMs={gap.TotalMilliseconds:F0}, MoveCount={moveIndex}, Cursor={current}, CursorDelta={cursorDelta}, WindowRect={BlazorWindow.GetWindowRect()}, MouseCaptured={ContentControl.IsMouseCaptured}");
             }
         }
@@ -234,7 +238,7 @@ public abstract class BlazorWindowMouseDragControllerBase : DisposableReactiveOb
         HandleMove(current);
         if (sw.Elapsed >= DragGapWarningThreshold)
         {
-            BlazorWindow.Log.Warn(
+            DragLog.Warn(
                 $"Drag move handling itself was slow: ElapsedMs={sw.Elapsed.TotalMilliseconds:F0}, MoveCount={moveIndex}, Cursor={current}, WindowRect={BlazorWindow.GetWindowRect()}");
         }
     }
@@ -251,7 +255,7 @@ public abstract class BlazorWindowMouseDragControllerBase : DisposableReactiveOb
 
     private void ControlOnMouseUp(object sender, MouseButtonEventArgs e)
     {
-        BlazorWindow.Log.Debug(
+        DragLog.Debug(
             $"MouseUp observed by drag controller. Disposing drag session. Cursor={GetCursorPosition()}, WindowRect={BlazorWindow.GetWindowRect()}, MouseCaptured={ContentControl.IsMouseCaptured}");
         Dispose();
     }

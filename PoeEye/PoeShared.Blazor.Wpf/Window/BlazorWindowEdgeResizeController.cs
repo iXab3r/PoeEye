@@ -1,3 +1,6 @@
+using PoeShared.Windowing.Wpf;
+using PoeShared.Logging;
+using INativeWindow = PoeShared.Windowing.INativeWindow;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -25,7 +28,7 @@ public class BlazorWindowEdgeResizeController : BlazorWindowMouseDragControllerB
         : base(blazorWindow, contentControl)
     {
         this.direction = direction;
-        blazorWindow.Log.Debug($"Window resize has been started: {new { StartPoint, WindowInitialPosition, WindowInitialSize, direction }}");
+        DragLog.Debug($"Window resize has been started: {new { StartPoint, WindowInitialPosition, WindowInitialSize, direction }}");
     }
 
     protected override Cursor GetOverrideCursor()
@@ -59,6 +62,6 @@ public class BlazorWindowEdgeResizeController : BlazorWindowMouseDragControllerB
             keepAspectRatio,
             minSize: new Size(BlazorWindow.MinWidth, BlazorWindow.MinHeight),
             maxSize: new Size(BlazorWindow.MaxWidth, BlazorWindow.MaxHeight));
-        BlazorWindow.SetWindowRect(rect);
+        BlazorWindow.SetWindowRect(rect.ToWindowRect());
     }
 }

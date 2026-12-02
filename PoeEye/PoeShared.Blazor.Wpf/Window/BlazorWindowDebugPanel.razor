@@ -1,4 +1,5 @@
-﻿@namespace PoeShared.Blazor.Wpf
+@using PoeShared.Windowing.Wpf
+@namespace PoeShared.Blazor.Wpf
 @attribute [BlazorView(IsForManualRegistrationOnly = true)]
 @using System.Collections.Generic
 @using System.Globalization
@@ -230,23 +231,23 @@
                 <ReactiveSection
                     Trackers="@(new ReactiveTrackerList().With(DataContext.WhenAnyValue(x => x.TitleBarDisplayMode)))">
                     <button class="btn btn-secondary p-0 m-0 px-1 rounded-0"
-                            disabled="@(DataContext.TitleBarDisplayMode == TitleBarDisplayMode.Default)"
-                            @onclick="@(() => DataContext.TitleBarDisplayMode = TitleBarDisplayMode.Default)">
+                            disabled="@(DataContext.TitleBarDisplayMode == PoeShared.Windowing.TitleBarDisplayMode.Default)"
+                            @onclick="@(() => DataContext.TitleBarDisplayMode = PoeShared.Windowing.TitleBarDisplayMode.Default)">
                         Default
                     </button>
                     <button class="btn btn-secondary p-0 m-0 px-1 rounded-0"
-                            disabled="@(DataContext.TitleBarDisplayMode == TitleBarDisplayMode.System)"
-                            @onclick="@(() => DataContext.TitleBarDisplayMode = TitleBarDisplayMode.System)">
+                            disabled="@(DataContext.TitleBarDisplayMode == PoeShared.Windowing.TitleBarDisplayMode.System)"
+                            @onclick="@(() => DataContext.TitleBarDisplayMode = PoeShared.Windowing.TitleBarDisplayMode.System)">
                         System
                     </button>
                     <button class="btn btn-secondary p-0 m-0 px-1 rounded-0"
-                            disabled="@(DataContext.TitleBarDisplayMode == TitleBarDisplayMode.Custom)"
-                            @onclick="@(() => DataContext.TitleBarDisplayMode = TitleBarDisplayMode.Custom)">
+                            disabled="@(DataContext.TitleBarDisplayMode == PoeShared.Windowing.TitleBarDisplayMode.Custom)"
+                            @onclick="@(() => DataContext.TitleBarDisplayMode = PoeShared.Windowing.TitleBarDisplayMode.Custom)">
                         Custom
                     </button>
                     <button class="btn btn-secondary p-0 m-0 px-1 rounded-0"
-                            disabled="@(DataContext.TitleBarDisplayMode == TitleBarDisplayMode.None)"
-                            @onclick="@(() => DataContext.TitleBarDisplayMode = TitleBarDisplayMode.None)">
+                            disabled="@(DataContext.TitleBarDisplayMode == PoeShared.Windowing.TitleBarDisplayMode.None)"
+                            @onclick="@(() => DataContext.TitleBarDisplayMode = PoeShared.Windowing.TitleBarDisplayMode.None)">
                         None
                     </button>
                 </ReactiveSection>
@@ -286,18 +287,18 @@
                 Trackers="@(new ReactiveTrackerList().With(DataContext.WhenAnyValue(x => x.WindowState)))">
                 <span class="d-flex gap-1">
                     <button class="btn btn-secondary p-0 m-0 px-2 rounded-0"
-                            disabled="@(DataContext.WindowState == WindowState.Normal)"
-                            @onclick="@(() => DataContext.WindowState = WindowState.Normal)">
+                            disabled="@(DataContext.WindowState == PoeShared.Windowing.WindowState.Normal)"
+                            @onclick="@(() => DataContext.WindowState = PoeShared.Windowing.WindowState.Normal)">
                         Normal
                     </button>
                     <button class="btn btn-secondary p-0 m-0 px-2 rounded-0"
-                            disabled="@(DataContext.WindowState == WindowState.Minimized)"
-                            @onclick="@(() => DataContext.WindowState = WindowState.Minimized)">
+                            disabled="@(DataContext.WindowState == PoeShared.Windowing.WindowState.Minimized)"
+                            @onclick="@(() => DataContext.WindowState = PoeShared.Windowing.WindowState.Minimized)">
                         Minimized
                     </button>
                     <button class="btn btn-secondary p-0 m-0 px-2 rounded-0"
-                            disabled="@(DataContext.WindowState == WindowState.Maximized)"
-                            @onclick="@(() => DataContext.WindowState = WindowState.Maximized)">
+                            disabled="@(DataContext.WindowState == PoeShared.Windowing.WindowState.Maximized)"
+                            @onclick="@(() => DataContext.WindowState = PoeShared.Windowing.WindowState.Maximized)">
                         Maximized
                     </button>
                 </span>
@@ -334,7 +335,7 @@
                         <input id="ShowMinButton" type="checkbox"
                                @bind:get="@(DataContext.ShowMinButton)"
                                @bind:set="@(x => DataContext.ShowMinButton = x)"
-                               disabled="@(DataContext.TitleBarDisplayMode.ResolveForWpf() == TitleBarDisplayMode.System)"
+                               disabled="@(((TitleBarDisplayMode)DataContext.TitleBarDisplayMode).ResolveForWpf() == TitleBarDisplayMode.System)"
                                @bind:event="oninput"/>
                         <label for="ShowMinButton" class="rcb-label">
                             Min
@@ -347,7 +348,7 @@
                         <input id="ShowMaxButton" type="checkbox"
                                @bind:get="@(DataContext.ShowMaxButton)"
                                @bind:set="@(x => DataContext.ShowMaxButton = x)"
-                               disabled="@(DataContext.TitleBarDisplayMode.ResolveForWpf() == TitleBarDisplayMode.System)"
+                               disabled="@(((TitleBarDisplayMode)DataContext.TitleBarDisplayMode).ResolveForWpf() == TitleBarDisplayMode.System)"
                                @bind:event="oninput"/>
                         <label for="ShowMaxButton" class="rcb-label">
                             Max
@@ -360,7 +361,7 @@
                         <input id="ShowCloseButton" type="checkbox"
                                @bind:get="@(DataContext.ShowCloseButton)"
                                @bind:set="@(x => DataContext.ShowCloseButton = x)"
-                               disabled="@(DataContext.TitleBarDisplayMode.ResolveForWpf() == TitleBarDisplayMode.System)"
+                               disabled="@(((TitleBarDisplayMode)DataContext.TitleBarDisplayMode).ResolveForWpf() == TitleBarDisplayMode.System)"
                                @bind:event="oninput"/>
                         <label for="ShowCloseButton" class="rcb-label">
                             Close
@@ -403,9 +404,9 @@
             <ReactiveSection
                 Trackers="@(new ReactiveTrackerList().With(DataContext.WhenAnyValue(x => x.BackgroundColor)))">
                 <span class="d-flex gap-2 align-items-center">
-                    <span class="border rounded" style="@BuildColorPreviewStyle(DataContext.BackgroundColor)"></span>
+                    <span class="border rounded" style="@BuildColorPreviewStyle(DataContext.BackgroundColor.ToWpfColor())"></span>
                     <select class="form-select"
-                            value="@GetColorOptionKey(DataContext.BackgroundColor, BackgroundColorOptions)"
+                            value="@GetColorOptionKey(DataContext.BackgroundColor.ToWpfColor(), BackgroundColorOptions)"
                             @onchange="HandleBackgroundColorChanged">
                         @foreach (var colorOption in BackgroundColorOptions)
                         {
@@ -424,9 +425,9 @@
             <ReactiveSection
                 Trackers="@(new ReactiveTrackerList().With(DataContext.WhenAnyValue(x => x.BorderColor)))">
                 <span class="d-flex gap-2 align-items-center">
-                    <span class="border rounded" style="@BuildColorPreviewStyle(DataContext.BorderColor)"></span>
+                    <span class="border rounded" style="@BuildColorPreviewStyle(DataContext.BorderColor.ToWpfColor())"></span>
                     <select class="form-select"
-                            value="@GetColorOptionKey(DataContext.BorderColor, BorderColorOptions)"
+                            value="@GetColorOptionKey(DataContext.BorderColor.ToWpfColor(), BorderColorOptions)"
                             @onchange="HandleBorderColorChanged">
                         @foreach (var colorOption in BorderColorOptions)
                         {
@@ -695,7 +696,7 @@
     {
         if (TryGetEnumValue<ResizeMode>(args.Value, out var resizeMode))
         {
-            DataContext.ResizeMode = resizeMode;
+            DataContext.ResizeMode = resizeMode.ToWindowResizeMode();
         }
     }
 
@@ -703,7 +704,7 @@
     {
         if (TryGetEnumValue<WindowStartupLocation>(args.Value, out var startupLocation))
         {
-            DataContext.WindowStartupLocation = startupLocation;
+            DataContext.WindowStartupLocation = startupLocation.ToWindowStartupLocation();
         }
     }
 
@@ -711,7 +712,7 @@
     {
         if (TryGetColorOption(args.Value, BackgroundColorOptions, out var color))
         {
-            DataContext.BackgroundColor = color;
+            DataContext.BackgroundColor = color.ToArgb32();
         }
     }
 
@@ -719,7 +720,7 @@
     {
         if (TryGetColorOption(args.Value, BorderColorOptions, out var color))
         {
-            DataContext.BorderColor = color;
+            DataContext.BorderColor = color.ToArgb32();
         }
     }
 

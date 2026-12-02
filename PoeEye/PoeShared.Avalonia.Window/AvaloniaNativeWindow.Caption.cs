@@ -6,8 +6,6 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Data;
 using Avalonia.Controls.Primitives;
-using PoeShared.Blazor.Wpf;
-using Wpf = System.Windows;
 
 namespace PoeShared.Windowing;
 
@@ -31,7 +29,7 @@ public sealed partial class AvaloniaNativeWindow
         WindowDecorationProperties.SetElementRole(caption, WindowDecorationsElementRole.TitleBar);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         minimize = CaptionButton("−", "Minimize", Minimize);
-        maximize = CaptionButton("□", "Maximize", () => { if (WindowState == Wpf.WindowState.Maximized) Restore(); else Maximize(); });
+        maximize = CaptionButton("□", "Maximize", () => { if (WindowState == WindowState.Maximized) Restore(); else Maximize(); });
         close = CaptionButton("×", "Close", Close);
         buttons.Children.Add(minimize);
         buttons.Children.Add(maximize);
@@ -57,10 +55,11 @@ public sealed partial class AvaloniaNativeWindow
     private void ApplyCaption()
     {
         var custom = appliedChrome == TitleBarDisplayMode.Custom ||
-            (appliedChrome.ResolveForWpf() == TitleBarDisplayMode.System && appliedTitleType != null);
+            (appliedChrome.ResolveForAvalonia() == TitleBarDisplayMode.System && appliedTitleType != null);
         if (custom) EnsureLayout();
         view.WindowDecorations = custom ? WindowDecorations.BorderOnly :
             appliedChrome == TitleBarDisplayMode.None ? WindowDecorations.None : WindowDecorations.Full;
+        ReapplySizeLimits(null, EventArgs.Empty);
         RefreshCaption();
     }
 
@@ -68,10 +67,10 @@ public sealed partial class AvaloniaNativeWindow
     {
         if (caption == null) return;
         caption.IsVisible = appliedChrome == TitleBarDisplayMode.Custom ||
-            (appliedChrome.ResolveForWpf() == TitleBarDisplayMode.System && appliedTitleType != null);
+            (appliedChrome.ResolveForAvalonia() == TitleBarDisplayMode.System && appliedTitleType != null);
         if (appliedTitleType == null) titleBar!.Content = view.Title;
-        minimize!.IsVisible = ShowMinButton && ResizeMode != Wpf.ResizeMode.NoResize;
-        maximize!.IsVisible = ShowMaxButton && ResizeMode is Wpf.ResizeMode.CanResize or Wpf.ResizeMode.CanResizeWithGrip;
+        minimize!.IsVisible = ShowMinButton && ResizeMode != WindowResizeMode.NoResize;
+        maximize!.IsVisible = ShowMaxButton && ResizeMode is WindowResizeMode.CanResize or WindowResizeMode.CanResizeWithGrip;
         close!.IsVisible = ShowCloseButton;
     }
 
@@ -88,39 +87,66 @@ public sealed partial class AvaloniaNativeWindow
         var done = new Button { Content = "Close diagnostics" };
         done.Click += (_, _) => IsDebugMode = false;
         fields.Children.Add(done);
-        fields.Children.Add(new TextBlock { Text = $"HWND {Handle():X}" });
+        var surface = view.TryGetPlatformHandle();
+        fields.Children.Add(new TextBlock { Text = surface == null ? "No native surface" : $"{surface.HandleDescriptor} {surface.Handle:X}" });
 
-        // Use the same controller surface as the content so edits obey its queue and flag policies.
-        foreach (var property in typeof(IBlazorWindowController).GetProperties().Where(p => p.CanWrite))
+        void Toggle(string name, System.Linq.Expressions.Expression<Func<AvaloniaNativeWindow, bool>> property)
         {
-            if (property.Name == nameof(IsDebugMode) || property.PropertyType == typeof(nint)) continue;
-            var binding = new ReflectionBinding(property.Name) { Source = this, Mode = BindingMode.TwoWay };
-            if (property.PropertyType == typeof(bool))
-            {
-                var toggle = new CheckBox { Content = property.Name };
-                toggle.Bind(ToggleButton.IsCheckedProperty, binding);
-                fields.Children.Add(toggle);
-            }
-            else
-            {
-                Control editor;
-                if (property.PropertyType.IsEnum)
-                {
-                    var choices = new ComboBox { ItemsSource = Enum.GetValues(property.PropertyType) };
-                    choices.Bind(SelectingItemsControl.SelectedItemProperty, binding);
-                    editor = choices;
-                }
-                else
-                {
-                    var text = new TextBox();
-                    text.Bind(TextBox.TextProperty, binding);
-                    editor = text;
-                }
-                AutomationProperties.SetName(editor, property.Name);
-                fields.Children.Add(new TextBlock { Text = property.Name });
-                fields.Children.Add(editor);
-            }
+            var toggle = new CheckBox { Content = name };
+            toggle.Bind(ToggleButton.IsCheckedProperty, CompiledBinding.Create(property, source: this, mode: BindingMode.TwoWay));
+            fields.Children.Add(toggle);
         }
+
+        void Choices<T>(string name, System.Linq.Expressions.Expression<Func<AvaloniaNativeWindow, T>> property) where T : struct, Enum
+        {
+            var editor = new ComboBox { ItemsSource = Enum.GetValues<T>() };
+            editor.Bind(SelectingItemsControl.SelectedItemProperty, CompiledBinding.Create(property, source: this, mode: BindingMode.TwoWay));
+            AddEditor(name, editor);
+        }
+
+        void Text<T>(string name, System.Linq.Expressions.Expression<Func<AvaloniaNativeWindow, T>> property)
+        {
+            var editor = new TextBox();
+            editor.Bind(TextBox.TextProperty, CompiledBinding.Create(property, source: this, mode: BindingMode.TwoWay));
+            AddEditor(name, editor);
+        }
+
+        void AddEditor(string name, Control editor)
+        {
+            AutomationProperties.SetName(editor, name);
+            fields.Children.Add(new TextBlock { Text = name });
+            fields.Children.Add(editor);
+        }
+
+        Choices(nameof(ResizeMode), w => w.ResizeMode);
+        Choices(nameof(TitleBarDisplayMode), w => w.TitleBarDisplayMode);
+        Toggle(nameof(AllowsTransparency), w => w.AllowsTransparency);
+        Toggle(nameof(ShowInTaskbar), w => w.ShowInTaskbar);
+        Toggle(nameof(ShowActivated), w => w.ShowActivated);
+        Text(nameof(Padding), w => w.Padding);
+        Toggle(nameof(IsClickThrough), w => w.IsClickThrough);
+        Toggle(nameof(IsVisible), w => w.IsVisible);
+        Text(nameof(Opacity), w => w.Opacity);
+        Text(nameof(Title), w => w.Title);
+        Toggle(nameof(Topmost), w => w.Topmost);
+        Toggle(nameof(NoActivate), w => w.NoActivate);
+        Toggle(nameof(ShowCloseButton), w => w.ShowCloseButton);
+        Toggle(nameof(ShowMinButton), w => w.ShowMinButton);
+        Toggle(nameof(ShowMaxButton), w => w.ShowMaxButton);
+        Text(nameof(Left), w => w.Left);
+        Text(nameof(Top), w => w.Top);
+        Text(nameof(Width), w => w.Width);
+        Text(nameof(Height), w => w.Height);
+        Text(nameof(MinWidth), w => w.MinWidth);
+        Text(nameof(MinHeight), w => w.MinHeight);
+        Text(nameof(MaxWidth), w => w.MaxWidth);
+        Text(nameof(MaxHeight), w => w.MaxHeight);
+        Text(nameof(BackgroundColor), w => w.BackgroundColor);
+        Text(nameof(BorderColor), w => w.BorderColor);
+        Text(nameof(BorderThickness), w => w.BorderThickness);
+        Choices(nameof(WindowState), w => w.WindowState);
+        Choices(nameof(WindowStartupLocation), w => w.WindowStartupLocation);
+        Toggle(nameof(AutoOwner), w => w.AutoOwner);
         return new ScrollViewer { Content = fields };
     }
     private void SetDebugPanel(bool enabled)

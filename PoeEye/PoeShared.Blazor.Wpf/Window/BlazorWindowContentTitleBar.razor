@@ -13,7 +13,7 @@
 <div class="d-flex w-100 align-items-center"
      id="@(IBlazorWindow.WindowTitleBarId)"
      @attributes="GetTitleBarAutomationAttributes()"
-     style="@BlazorWindowCssUtils.BuildSystemCornerRadiusStyle(DataContext, DataContext.TitleBarDisplayMode.ResolveForWpf())"
+     style="@BlazorWindowCssUtils.BuildSystemCornerRadiusStyle(DataContext, ((TitleBarDisplayMode)DataContext.TitleBarDisplayMode).ResolveForWpf())"
      @ref="@ElementRef">
     <ReactiveSection
         Trackers="@(new ReactiveTrackerList().With(DataContext.WhenAnyValue(x => x.ViewTypeForTitleBar, x => x.Title)))">
@@ -43,7 +43,7 @@
     <span class="d-flex gap-1 h-100">
         <ReactiveSection
             Trackers="@(new ReactiveTrackerList().With(DataContext.WhenAnyValue(x => x.ShowMinButton, x => x.ResizeMode)))">
-            @if (DataContext.ShowMinButton && DataContext.ResizeMode is ResizeMode.CanResize or ResizeMode.CanResizeWithGrip or ResizeMode.CanMinimize)
+            @if (DataContext.ShowMinButton && DataContext.ResizeMode is PoeShared.Windowing.WindowResizeMode.CanResize or PoeShared.Windowing.WindowResizeMode.CanResizeWithGrip or PoeShared.Windowing.WindowResizeMode.CanMinimize)
             {
                 <button class="btn btn-secondary-outline p-0 m-0 px-2"
                         @onclick="@(() => DataContext.Minimize())">
@@ -53,19 +53,19 @@
         </ReactiveSection>
         <ReactiveSection
             Trackers="@(new ReactiveTrackerList().With(DataContext.WhenAnyValue(x => x.ShowMaxButton, x => x.ResizeMode, x => x.WindowState)))">
-            @if (DataContext.ShowMaxButton && DataContext.ResizeMode is ResizeMode.CanResize or ResizeMode.CanResizeWithGrip)
+            @if (DataContext.ShowMaxButton && DataContext.ResizeMode is PoeShared.Windowing.WindowResizeMode.CanResize or PoeShared.Windowing.WindowResizeMode.CanResizeWithGrip)
             {
-                @if (DataContext.WindowState != WindowState.Maximized)
+                @if (DataContext.WindowState != PoeShared.Windowing.WindowState.Maximized)
                 {
                     <button class="btn btn-secondary-outline p-0 m-0 px-2"
-                            @onclick="@(() => DataContext.WindowState = WindowState.Maximized)">
+                            @onclick="@(() => DataContext.WindowState = PoeShared.Windowing.WindowState.Maximized)">
                         <i class="fa-regular fa-window-maximize"></i>
                     </button>
                 }
                 else
                 {
                     <button class="btn btn-secondary-outline p-0 m-0 px-2"
-                            @onclick="@(() => DataContext.WindowState = WindowState.Normal)">
+                            @onclick="@(() => DataContext.WindowState = PoeShared.Windowing.WindowState.Normal)">
                         <i class="fa-regular fa-window-restore"></i>
                     </button>
                 }

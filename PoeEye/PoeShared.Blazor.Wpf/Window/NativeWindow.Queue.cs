@@ -17,6 +17,7 @@ using PoeShared.Blazor.Wpf.Scaffolding;
 using PoeShared.Logging;
 using PoeShared.Scaffolding;
 using ReactiveUI;
+using PoeShared.Windowing.Wpf;
 using Color = System.Windows.Media.Color;
 using Point = System.Drawing.Point;
 using Size = System.Drawing.Size;
@@ -146,24 +147,6 @@ partial class NativeWindow
                     ActivateWindowWhenReady(window, "activate command");
                     break;
                 }
-                case MinimizeCommand:
-                {
-                    Log.Debug($"Minimizing the window, current state: {{window.WindowState}}");
-                    window.WindowState = WindowState.Minimized;
-                    break;
-                }
-                case MaximizeCommand:
-                {
-                    Log.Debug($"Maximizing the window, current state: {{window.WindowState}}");
-                    window.WindowState = WindowState.Maximized;
-                    break;
-                }
-                case RestoreCommand:
-                {
-                    Log.Debug($"Restoring the window, current state: {window.WindowState}");
-                    window.WindowState = WindowState.Normal;
-                    break;
-                }
                 case CloseCommand:
                 {
                     Log.Debug($"Closing the window: {new {window.WindowState}}");
@@ -179,7 +162,8 @@ partial class NativeWindow
                 case SetWindowState command:
                 {
                     Log.Debug($"Updating {nameof(window.WindowState)} to {command.WindowState}");
-                    window.WindowState = command.WindowState;
+                    lock (windowStateGate) queuedStateCommands--;
+                    ApplyPresentationState(window, command.WindowState);
                     break;
                 }
                 case SetWindowStartupLocationCommand command:
@@ -251,7 +235,7 @@ partial class NativeWindow
                 case SetShowTitleBarCommand command:
                 {
                     Log.Debug($"Updating {nameof(TitleBarDisplayMode)} to {command.TitleBarDisplayMode}");
-                    window.UpdateTitleBarDisplayMode(command.TitleBarDisplayMode);
+                    if (fullscreenRestore == null) window.UpdateTitleBarDisplayMode(command.TitleBarDisplayMode);
                     break;
                 }
                 case SetAllowsTransparency command:
@@ -280,6 +264,7 @@ partial class NativeWindow
                 case SetResizeMode command:
                 {
                     Log.Debug($"Updating {nameof(ResizeMode)} to {command.ResizeMode}");
+                    if (fullscreenRestore != null) break;
                     window.ResizeMode = command.ResizeMode;
                     if (TitleBarDisplayMode.ResolveForWpf() == TitleBarDisplayMode.System)
                     {
@@ -351,7 +336,7 @@ partial class NativeWindow
                     else if (effectiveTitleBarDisplayMode == TitleBarDisplayMode.System)
                     {
                         window.BorderThickness = command.BorderThickness;
-                        window.UpdateTitleBarDisplayMode(command.TitleBarDisplayMode);
+                        if (fullscreenRestore == null) window.UpdateTitleBarDisplayMode(command.TitleBarDisplayMode);
                     }
                     else
                     {
@@ -379,8 +364,8 @@ partial class NativeWindow
                 }
                 case SetContentCommand command:
                 {
-                    Log.Debug($"Updating hosted content using factory: {command.ContentFactory}");
-                    window.UpdateHostedContent(command.ContentFactory);
+                    Log.Debug($"Updating hosted content");
+                    window.UpdateHostedContent(command.Model);
                     break;
                 }
                 default:
@@ -426,9 +411,17 @@ partial class NativeWindow
                     windowTitle.SetValue(titleChangedEvent.Title, TrackedPropertyUpdateSource.Internal);
                     break;
                 }
-                case WindowStateChangedEvent args:
+                case WindowStateChangedEvent:
                 {
-                    windowState.SetValue(args.WindowState, TrackedPropertyUpdateSource.Internal);
+                    if (!requestedPresentationState.HasValue)
+                    {
+                        // Draining this notification may already have applied a newer HWND state.
+                        var currentState = GetWindowOrThrow().WindowState;
+                        var state = fullscreenRestore != null && currentState == System.Windows.WindowState.Normal
+                            ? PoeShared.Windowing.WindowState.FullScreen
+                            : currentState.ToWindowState();
+                        ObserveWindowState(state);
+                    }
                     break;
                 }
                 default: throw new ArgumentOutOfRangeException(nameof(windowEvent), $@"Unsupported event type: {windowEvent.GetType()}");
@@ -462,34 +455,34 @@ partial class NativeWindow
         HandleEvent(new SetWindowPadding(TitleBarDisplayMode, Padding));
         HandleEvent(new SetResizeMode(ResizeMode));
         HandleEvent(new SetWindowTitleCommand(Title));
-        HandleEvent(new SetWindowState(WindowState));
+        ApplyPresentationState(window, WindowState);
         HandleEvent(new SetShowTitleBarCommand(
             TitleBarDisplayMode,
             ShowCloseButton: ShowCloseButton,
             ShowMinButton: ShowMinButton,
             ShowMaxButton: ShowMaxButton));
 
-        var contentFactory = ContentFactory;
-        if (contentFactory != null)
+        var model = DataContext;
+        if (model != null)
         {
-            HandleEvent(new SetContentCommand(contentFactory));
+            HandleEvent(new SetContentCommand(model));
         }
     }
 
     /// <summary>
     /// Subscribes to content-specific property changes and input events.
-    /// The default implementation propagates <see cref="ContentFactory"/> updates and tracks
+    /// The default implementation propagates <see cref="DataContext"/> updates and tracks
     /// keyboard/mouse events on the window itself. BlazorWindow replaces this with WebView-based tracking.
     /// </summary>
     private protected virtual void SubscribeToContentEvents(WindowView window, IObserver<IWindowEvent> observer, CompositeDisposable anchors)
     {
-        this.WhenAnyValue(x => x.ContentFactory)
+        this.WhenAnyValue(x => x.DataContext)
             .Skip(1)
             .Subscribe(x => observer.OnNext(new SetContentCommand(x)))
             .AddTo(anchors);
 
         // events propagation - for native windows input events are tracked on the window itself
-        SubscribeToInputEvents(window, anchors);
+        SubscribeToInputEvents(window, window, anchors);
     }
 
     private IObservable<IWindowEvent> SubscribeToWindow(IFluentLog log, WindowView window)
@@ -507,6 +500,7 @@ partial class NativeWindow
             //so to set up proper initial size and position (for the very first frame)
             //we have to "guess" current DPI, then, when SourceInitialized will be called, it will be re-calculated again
             //best-case scenario - DPI won't change and there will be no blinking at all
+            lock (windowStateGate) stateCommandsEnabled = true;
             HandleInitialState(window);
             UpdateWindowBoundsFromMonitor(IntPtr.Zero);
 
@@ -546,6 +540,8 @@ partial class NativeWindow
                         }
 
                         source.AddHook(WindowHook);
+                        if (WindowState == PoeShared.Windowing.WindowState.FullScreen)
+                            ApplyPresentationState(window, WindowState);
                         Disposable.Create(() =>
                         {
                             try
@@ -569,8 +565,8 @@ partial class NativeWindow
             //these events are internally using WPF window subsystem and probably should be moved to WindowHook
             Observable
                 .FromEventPattern<EventHandler, EventArgs>(h => window.StateChanged += h, h => window.StateChanged -= h)
-                .Select(x => window.WindowState)
-                .Subscribe(x => observer.OnNext(new WindowStateChangedEvent(x)))
+                .Where(_ => !requestedPresentationState.HasValue)
+                .Subscribe(_ => observer.OnNext(new WindowStateChangedEvent()))
                 .AddTo(anchors);
 
             // Track visibility from the managed WPF window lifecycle so the state stays correct
@@ -693,11 +689,6 @@ partial class NativeWindow
             this.WhenAnyValue(x => x.ResizeMode)
                 .Skip(1)
                 .Subscribe(x => observer.OnNext(new SetResizeMode(x)))
-                .AddTo(anchors);
-
-            this.WhenAnyValue(x => x.WindowState)
-                .Skip(1)
-                .Subscribe(x => observer.OnNext(new SetWindowState(x)))
                 .AddTo(anchors);
 
             this.WhenAnyValue(x => x.WindowStartupLocation)
@@ -959,66 +950,106 @@ partial class NativeWindow
     /// Hooks keyboard/mouse events of the given element and forwards them into the window-level events.
     /// For native windows the window itself is used as the source, for Blazor windows - the WebViews.
     /// </summary>
-    private protected void SubscribeToInputEvents(UIElement inputEventSource, CompositeDisposable anchors)
+    private protected void SubscribeToInputEvents(UIElement inputEventSource, WindowView coordinateRoot, CompositeDisposable anchors)
     {
         Observable
             .FromEventPattern<MouseButtonEventHandler, MouseButtonEventArgs>(h => inputEventSource.MouseDown += h, h => inputEventSource.MouseDown -= h)
             .Select(x => x.EventArgs)
-            .Subscribe(x => MouseDown?.Invoke(this, x))
+            .Subscribe(x =>
+            {
+                MouseDown?.Invoke(this, x);
+                RaisePortable(PortableMouseDown, x, coordinateRoot);
+            })
             .AddTo(anchors);
 
         Observable
             .FromEventPattern<MouseButtonEventHandler, MouseButtonEventArgs>(h => inputEventSource.MouseUp += h, h => inputEventSource.MouseUp -= h)
             .Select(x => x.EventArgs)
-            .Subscribe(x => MouseUp?.Invoke(this, x))
+            .Subscribe(x =>
+            {
+                MouseUp?.Invoke(this, x);
+                RaisePortable(PortableMouseUp, x, coordinateRoot);
+            })
             .AddTo(anchors);
 
         Observable
             .FromEventPattern<MouseButtonEventHandler, MouseButtonEventArgs>(h => inputEventSource.PreviewMouseDown += h, h => inputEventSource.PreviewMouseDown -= h)
             .Select(x => x.EventArgs)
-            .Subscribe(x => PreviewMouseDown?.Invoke(this, x))
+            .Subscribe(x =>
+            {
+                PreviewMouseDown?.Invoke(this, x);
+                RaisePortable(PortablePreviewMouseDown, x, coordinateRoot);
+            })
             .AddTo(anchors);
 
         Observable
             .FromEventPattern<MouseButtonEventHandler, MouseButtonEventArgs>(h => inputEventSource.PreviewMouseUp += h, h => inputEventSource.PreviewMouseUp -= h)
             .Select(x => x.EventArgs)
-            .Subscribe(x => PreviewMouseUp?.Invoke(this, x))
+            .Subscribe(x =>
+            {
+                PreviewMouseUp?.Invoke(this, x);
+                RaisePortable(PortablePreviewMouseUp, x, coordinateRoot);
+            })
             .AddTo(anchors);
 
         Observable
             .FromEventPattern<MouseEventHandler, MouseEventArgs>(h => inputEventSource.MouseMove += h, h => inputEventSource.MouseMove -= h)
             .Select(x => x.EventArgs)
-            .Subscribe(x => MouseMove?.Invoke(this, x))
+            .Subscribe(x =>
+            {
+                MouseMove?.Invoke(this, x);
+                RaisePortable(PortableMouseMove, x, coordinateRoot);
+            })
             .AddTo(anchors);
 
         Observable
             .FromEventPattern<MouseEventHandler, MouseEventArgs>(h => inputEventSource.PreviewMouseMove += h, h => inputEventSource.PreviewMouseMove -= h)
             .Select(x => x.EventArgs)
-            .Subscribe(x => PreviewMouseMove?.Invoke(this, x))
+            .Subscribe(x =>
+            {
+                PreviewMouseMove?.Invoke(this, x);
+                RaisePortable(PortablePreviewMouseMove, x, coordinateRoot);
+            })
             .AddTo(anchors);
 
         Observable
             .FromEventPattern<KeyEventHandler, KeyEventArgs>(h => inputEventSource.KeyDown += h, h => inputEventSource.KeyDown -= h)
             .Select(x => x.EventArgs)
-            .Subscribe(x => KeyDown?.Invoke(this, x))
+            .Subscribe(x =>
+            {
+                KeyDown?.Invoke(this, x);
+                RaisePortable(PortableKeyDown, x);
+            })
             .AddTo(anchors);
 
         Observable
             .FromEventPattern<KeyEventHandler, KeyEventArgs>(h => inputEventSource.KeyUp += h, h => inputEventSource.KeyUp -= h)
             .Select(x => x.EventArgs)
-            .Subscribe(x => KeyUp?.Invoke(this, x))
+            .Subscribe(x =>
+            {
+                KeyUp?.Invoke(this, x);
+                RaisePortable(PortableKeyUp, x);
+            })
             .AddTo(anchors);
 
         Observable
             .FromEventPattern<KeyEventHandler, KeyEventArgs>(h => inputEventSource.PreviewKeyDown += h, h => inputEventSource.PreviewKeyDown -= h)
             .Select(x => x.EventArgs)
-            .Subscribe(x => PreviewKeyDown?.Invoke(this, x))
+            .Subscribe(x =>
+            {
+                PreviewKeyDown?.Invoke(this, x);
+                RaisePortable(PortablePreviewKeyDown, x);
+            })
             .AddTo(anchors);
 
         Observable
             .FromEventPattern<KeyEventHandler, KeyEventArgs>(h => inputEventSource.PreviewKeyUp += h, h => inputEventSource.PreviewKeyUp -= h)
             .Select(x => x.EventArgs)
-            .Subscribe(x => PreviewKeyUp?.Invoke(this, x))
+            .Subscribe(x =>
+            {
+                PreviewKeyUp?.Invoke(this, x);
+                RaisePortable(PortablePreviewKeyUp, x);
+            })
             .AddTo(anchors);
     }
 
@@ -1223,7 +1254,7 @@ partial class NativeWindow
 
     private bool TryGetOwnerBounds(out Rectangle ownerBounds)
     {
-        var ownerHandle = hasBeenPresented ? Volatile.Read(ref appliedOwnerHandle) : OwnerHandle;
+        var ownerHandle = hasBeenPresented ? Volatile.Read(ref appliedOwnerHandle) : PoeShared.Windowing.WindowOwnership.GetOwnerHandle(Owner, OwnerHandle);
 
         if (ownerHandle == IntPtr.Zero)
         {
@@ -1251,7 +1282,7 @@ partial class NativeWindow
 
     private IntPtr ResolveConfiguredOwnerHandle(WindowView window)
     {
-        var ownerHandle = OwnerHandle;
+        var ownerHandle = PoeShared.Windowing.WindowOwnership.GetOwnerHandle(Owner, OwnerHandle);
         if (ownerHandle == IntPtr.Zero)
         {
             ownerHandle = ResolveAutomaticOwner();
@@ -1283,15 +1314,9 @@ partial class NativeWindow
 
     private sealed record CloseCommand : IWindowCommand;
 
-    private sealed record MinimizeCommand : IWindowCommand;
-
-    private sealed record MaximizeCommand : IWindowCommand;
-
-    private sealed record RestoreCommand : IWindowCommand;
-
     private sealed record DisposeWindowCommand : IWindowCommand;
 
-    private sealed record SetWindowState(WindowState WindowState) : IWindowCommand;
+    private sealed record SetWindowState(PoeShared.Windowing.WindowState WindowState) : IWindowCommand;
 
     private sealed record SetWindowStartupLocationCommand(WindowStartupLocation WindowStartupLocation) : IWindowCommand;
 
@@ -1335,7 +1360,7 @@ partial class NativeWindow
 
     private sealed record SetBorderColor(Color BorderColor) : IWindowCommand;
 
-    private sealed record SetContentCommand(Func<INativeWindow, UIElement> ContentFactory) : IWindowCommand;
+    private sealed record SetContentCommand(object Model) : IWindowCommand;
 
     private sealed record IsVisibleChangedEvent(bool IsVisible) : IWindowEvent;
 
@@ -1345,7 +1370,7 @@ partial class NativeWindow
 
     private sealed record WindowSizeChangedEvent(Size Size) : IWindowEvent;
 
-    private sealed record WindowStateChangedEvent(WindowState WindowState) : IWindowEvent;
+    private sealed record WindowStateChangedEvent : IWindowEvent;
 
     private protected interface IWindowCommand : IWindowEvent
     {

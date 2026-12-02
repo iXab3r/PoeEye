@@ -1,12 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net11.0-windows</TargetFramework>
-    <UseWPF>true</UseWPF>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../PoeShared.Windowing.Contracts/PoeShared.Windowing.Contracts.csproj" />
-    <PackageReference Include="Avalonia.Win32" Version="12.1.6" />
+    <ProjectReference Include="../PoeShared.Windowing/PoeShared.Windowing.csproj" />
+    <PackageReference Include="Avalonia" Version="12.1.6" />
+    <PackageReference Include="Unity.Container" Version="5.11.7" />
   </ItemGroup>
 </Project>

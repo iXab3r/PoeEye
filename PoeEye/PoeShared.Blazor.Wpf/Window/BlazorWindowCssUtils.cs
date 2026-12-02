@@ -10,7 +10,7 @@ internal static class BlazorWindowCssUtils
 
     public static string BuildSystemCornerRadiusStyle(IBlazorWindow window, TitleBarDisplayMode effectiveTitleBarDisplayMode)
     {
-        if (window == null || effectiveTitleBarDisplayMode != TitleBarDisplayMode.System || window.WindowState == WindowState.Maximized)
+        if (window == null || effectiveTitleBarDisplayMode != TitleBarDisplayMode.System || window.WindowState == PoeShared.Windowing.WindowState.Maximized)
         {
             return null;
         }

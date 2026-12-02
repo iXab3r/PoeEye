@@ -1,4 +1,4 @@
-using PoeShared.Blazor.Wpf;
+using System.Diagnostics.CodeAnalysis;
 
 namespace PoeShared.Windowing;
 
@@ -6,9 +6,10 @@ namespace PoeShared.Windowing;
 public interface IAvaloniaWindow : INativeWindow
 {
     Unity.IUnityContainer? Container { get; set; }
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
     Type? ViewType { get; set; }
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
     Type? ViewTypeForTitleBar { get; set; }
-    object? DataContext { get; set; }
 }
 
 /// <summary>Desktop composition boundary for an application-supplied Window.</summary>
@@ -30,11 +31,14 @@ public interface IAvaloniaWindowAccessor
     IDisposable SuppressWindowShortcuts();
 }
 
-internal sealed class AvaloniaWindowAccessor(IAvaloniaWindow window) : IAvaloniaWindowAccessor, IDisposable
+internal sealed class AvaloniaWindowAccessor(IAvaloniaWindow window) : IAvaloniaWindowAccessor
 {
-    private readonly PoeShared.Services.SharedResourceLatch shortcuts = new("WindowShortcuts");
+    private int shortcutLeases;
     public IAvaloniaWindow Window { get; } = window;
-    public bool AreWindowShortcutsSuppressed => shortcuts.IsBusy;
-    public IDisposable SuppressWindowShortcuts() => shortcuts.Rent();
-    public void Dispose() => shortcuts.Dispose();
+    public bool AreWindowShortcutsSuppressed => Volatile.Read(ref shortcutLeases) > 0;
+    public IDisposable SuppressWindowShortcuts()
+    {
+        Interlocked.Increment(ref shortcutLeases);
+        return System.Reactive.Disposables.Disposable.Create(() => Interlocked.Decrement(ref shortcutLeases));
+    }
 }

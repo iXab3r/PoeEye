@@ -1,4 +1,5 @@
-﻿using PoeShared.Blazor.Prism;
+using INativeWindow = PoeShared.Windowing.INativeWindow;
+using PoeShared.Blazor.Prism;
 using PoeShared.Blazor.Wpf.Automation;
 using PoeShared.Blazor.Wpf.Services;
 using PoeShared.Logging;

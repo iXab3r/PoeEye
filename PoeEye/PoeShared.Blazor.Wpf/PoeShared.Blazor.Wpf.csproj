@@ -43,4 +43,7 @@
         <None Remove="Resources\WebView.ico"/>
         <Resource Include="Resources\WebView.ico"/>
     </ItemGroup>
+    <ItemGroup>
+        <ProjectReference Include="../PoeShared.Windowing.Wpf/PoeShared.Windowing.Wpf.csproj" />
+    </ItemGroup>
 </Project>
