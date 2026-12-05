@@ -21,14 +21,13 @@
         @for (int i = 0; i < textLines.Count; i++)
         {
             var text = textLines[i];
-            var suffix = DataContext.IsBusy && i == textLines.Count - 1 ? "..." : string.Empty;
             @if (DataContext.IsHtml)
             {
                 <div>@((MarkupString) (text ?? string.Empty))</div>
             }
             else
             {
-                <div>@text@suffix</div>
+                <div>@text</div>
             }
         }
     </div>

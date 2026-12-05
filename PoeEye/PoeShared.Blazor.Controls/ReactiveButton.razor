@@ -14,13 +14,13 @@ else
             @onmousedown:stopPropagation="true"
             @onmouseup:stopPropagation="true">
         @ChildContent
-        @if (ShowIsBusyIcon && IsBusy)
+        @if (ShowIsBusyIcon)
         {
-            <div class="spinner-border align-self-center mx-2" style="width: 12px; height: 12px;"></div>
+            <div aria-hidden="true" class="spinner-border align-self-center mx-2 @(IsBusy ? null : "invisible")" style="width: 12px; height: 12px;"></div>
         }
-        @if (ShowErrorIcon && !string.IsNullOrEmpty(Error))
+        @if (ShowErrorIcon)
         {
-            <div>
+            <div class="@(string.IsNullOrEmpty(Error) ? "invisible" : null)">
                 <i class="fa fa-fixed fa-warning mx-2 text-warning"></i>
             </div>  
         }
