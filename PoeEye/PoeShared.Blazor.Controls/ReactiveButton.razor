@@ -16,7 +16,7 @@ else
         @ChildContent
         @if (ShowIsBusyIcon || ShowErrorIcon)
         {
-            <span class="d-inline-grid align-self-center align-items-center justify-content-center mx-2" style="width: 1em; height: 1em" aria-hidden="true">
+            <span class="d-inline-flex flex-shrink-0 align-self-center align-items-center justify-content-center align-middle mx-2" style="width: 1em; height: 1em" aria-hidden="true">
                 @if (ShowIsBusyIcon && IsBusy)
                 {
                     <span class="spinner-border" style="width: 12px; height: 12px"></span>
